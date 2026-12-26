@@ -1510,11 +1510,15 @@ class Host:
             elif not any(c.isalnum() for c in self.last_reply):
                 self.ui.caption.emit("", True)  # Vesper chose to stay quiet
         except RuntimeError as e:
+            if self.stopping:
+                return False  # the user has said stop, so nothing is missing; what waits now was asked after that
             lost = sum(a.kind == "say" for a in self.todo)
             self.todo.clear()  # they would fail the same way
             self.ui.waiting.emit(0)
-            if str(e).startswith("connection lost") and self.store.settings.speak_mode == "all" and not over():
-                self.voice.say(friendly(str(e)))  # she fell silent in the middle of it, and the user may not be looking
+            if str(e).startswith("connection lost"):
+                self.last_reply = " ".join(said)
+                if self.store.settings.speak_mode != "silent":
+                    self.voice.say(friendly(str(e)))  # she fell silent in the middle of it, and the user may not be looking
             self.problem(friendly(str(e)) + (f" I dropped the {lost} you had waiting, so say them again later." if lost else ""))
             return False
         finally:
@@ -1590,15 +1594,16 @@ def make_shortcut(link: Path) -> None:
 
 def friendly(error: str) -> str:
     error = redact.scrub(error)
-    low = fold(error)
-    if low.startswith("connection lost"):
-        return "The connection to the AI was lost halfway, so I stopped there. Tell me what is still missing."
-    if low.startswith("network error"):  # before the words below, which such an error may contain: "self-signed", "407 proxy authentication"
+    low = fold(error).removeprefix("connection lost: ")
+    away = "I can't reach the AI provider. Check the internet (or local Ollama server) and tell me again."
+    if lost := error.startswith("connection lost"):  # something of the answer has been said or done: not all of it again
+        away = "The connection to the AI was lost, so I stopped there. Tell me what is still missing."
+    if low.startswith(("network error", "http 407")):  # before the words below, which such an error may contain: "self-signed", "407 proxy authentication"
         if "certificate" in low or "ssl" in low:
             return "I can't get a secure connection to the AI provider. An antivirus, a company network or a wrong clock on this PC may be in the way."
-        if "proxy" in low:
+        if "proxy" in low or low.startswith("http 407"):
             return "The proxy doesn't let me through to the AI provider. Check its address and login in Windows."
-        return "I can't reach the AI provider. Check the internet (or local Ollama server) and tell me again."
+        return away
     if any(w in low for w in ("quota", "exhausted", "limit", "429")):
         return "I've hit the AI rate or quota limit, so I can't think for a while. Quick things like scrolling, opening apps and volume still work."
     if any(w in low for w in ("no gemini api key", "no openai api key", "no anthropic api key", "no openrouter api key",
@@ -1606,6 +1611,6 @@ def friendly(error: str) -> str:
         return error
     if any(w in low for w in ("login", "logged", "sign in", "signed", "authenticat", "401", "oauth")):
         return "AI authentication failed. Check your API key or `codex login` in Brain settings."
-    if any(w in low for w in ("network", "connect", "enotfound", "timeout", "socket", "unavailable", "no such host")):
-        return "I can't reach the AI provider. Check the internet (or local Ollama server) and tell me again."
+    if lost or any(w in low for w in ("network", "connect", "enotfound", "timeout", "socket", "unavailable", "no such host")):
+        return away
     return f"Something went wrong on my side: {error[:200]}"

@@ -1,6 +1,8 @@
 """The connection breaks in the middle of a reply. It is tried again only while nothing has been said, asked or done: otherwise the
 user would hear the answer twice, or be asked again what they have just said no to. Then they are told."""
 
+import json
+
 import httpx
 import pytest
 from desk import SILENCE, N, Wire, desk, pretend_internet, quiet, run, until  # noqa: F401 - desk is a fixture
@@ -41,7 +43,7 @@ def test_what_was_said_is_not_said_again(desk, monkeypatch, before):
         await until(lambda: len(told(d)) == 2, what="told on the screen and aloud")
         await quiet()
         assert len(made) == 1 and d.sent == [] and d.idle
-        assert len([s for s in d.said if "connection" not in s and "missing" not in s]) == 1 and "lost halfway" in d.said[1]  # her words once, then what happened
+        assert len([s for s in d.said if "connection" not in s and "missing" not in s]) == 1 and "connection to the AI was lost" in d.said[1]  # her words once, then what happened
     run(go())
 
 
@@ -67,17 +69,60 @@ def test_what_was_done_is_not_done_again(desk, monkeypatch):
     run(go())
 
 
-def test_it_is_not_told_aloud_after_a_stop(desk):
+def test_it_is_not_told_after_a_stop(desk):
+    """Not even on the screen. And what was asked after the stop is not thrown away with it."""
     async def go():
         d = desk()
 
         async def ask(*a, **k):
             d.host.stop_all()  # at the same moment
+            d.host.todo.append("asked since")
             raise RuntimeError("connection lost: gone")
         d.host.brain.ask = ask
+        await d.host._think(app.Ask(TASK))
+        await quiet()
+        assert d.said == [] and not told(d) and ("state", "problem") not in d.shown and list(d.host.todo) == ["asked since"]
+    run(go())
+
+
+def test_it_is_told_when_nobody_said_stop(desk):
+    """The turn number also changes when the brain settings do."""
+    async def go():
+        d = desk()
+
+        async def ask(*a, **k):
+            d.host.brain.turn_id += 1
+            raise RuntimeError("HTTP 401 from anthropic: invalid x-api-key")
+        d.host.brain.ask = ask
+        await d.hear(TASK)
+        assert ("state", "problem") in d.shown
+    run(go())
+
+
+@pytest.mark.parametrize("mode,aloud", [("all", 1), ("important", 1), ("silent", 0)])
+def test_it_is_told_aloud_unless_she_is_to_be_silent(desk, monkeypatch, mode, aloud):
+    async def go():
+        pretend_internet(monkeypatch, Wire(CLAUDE % "The answer is forty", LOST))
+        d = desk(model=claude())
+        d.host.store.settings.speak_mode = mode
         await d.hear(TASK)
         await quiet()
-        assert d.said == []
+        assert len([s for s in d.said if "connection" in s]) == aloud and len(told(d)) == 1 + aloud
+    run(go())
+
+
+def test_the_next_request_knows_what_it_was_about(desk, monkeypatch):
+    """She asks what is still missing, so the model has to know what was asked and how far it came."""
+    async def go():
+        made = pretend_internet(monkeypatch, Wire(CLAUDE % "Which Nam do you mean? \\n", END), Wire(CLAUDE % "I will write it. \\n> press a\\n", LOST), Wire(CLAUDE % "Okay. \\n", END))
+        d = desk(model=claude())
+        await d.hear("gửi mail cho Nam đi")
+        await d.hear("Nam Trần, " + TASK)
+        await until(lambda: told(d))
+        assert d.host.last_reply == "I will write it."  # for "say that again", and it is no question
+        await d.hear("phần còn lại đi")
+        sent = json.loads(made[2].content)
+        assert TASK in str(sent) and "I will write it." in str(sent) and "connection was lost here" in str(sent)
     run(go())
 
 
@@ -98,7 +143,18 @@ def test_her_own_words_before_a_hard_task_count(desk, monkeypatch, mode, tries):
         d.host.store.settings.speak_mode = mode
         await d.hear(HARD)
         await quiet()
-        assert len(made) == tries and bool(told(d)) is (tries == 1)
+        assert len(made) == tries and bool(told(d)) is (tries == 1) and "halfway" not in str(told(d))
+    run(go())
+
+
+@pytest.mark.parametrize("error,word", [(CERTIFICATE, "secure connection"), (PROXY, "proxy")])
+def test_the_reason_is_told_for_a_hard_task_too(desk, monkeypatch, error, word):
+    async def go():
+        pretend_internet(monkeypatch, error)
+        d = desk(model=claude())
+        await d.hear(HARD)
+        await until(lambda: any(word in s for s in d.said), what="told aloud")
+        assert word in [s[1] for s in d.shown if s[0] == "caption"][-1]
     run(go())
 
 
@@ -114,6 +170,13 @@ def test_no_connection_is_not_a_wrong_key(desk, monkeypatch, error, word):
     run(go())
 
 
-@pytest.mark.parametrize("error,word", [("HTTP 401 from anthropic: invalid x-api-key", "API key"), ("HTTP 429 from anthropic", "limit"), ("Codex is not logged in", "API key")])
+@pytest.mark.parametrize("error,word", [("HTTP 401 from anthropic: invalid x-api-key", "API key"), ("HTTP 429 from anthropic", "limit"), ("Codex is not logged in", "API key"),
+                                        ("connection lost: Codex error: you have hit your usage limit", "limit")])
 def test_a_wrong_key_still_is_one(error, word):
     assert word in app.friendly(error)
+
+
+@pytest.mark.parametrize("error", ["HTTP 407 from ollama:x: Proxy Authentication Required", "HTTP 407 from ollama:x: "])
+def test_a_proxy_that_answers_itself_is_not_a_wrong_key(error):
+    """An address without https goes through a proxy as an ordinary request, so its refusal comes as an ordinary answer."""
+    assert "proxy" in app.friendly(error)

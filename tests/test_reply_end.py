@@ -296,6 +296,29 @@ def test_what_codex_was_writing_is_done_only_when_its_turn_was_completed(desk, m
     run(go())
 
 
+@pytest.mark.parametrize("message", ["stream disconnected before completion", "timed out", "service unavailable"])
+def test_steps_that_codex_has_handed_over_are_not_asked_for_again(desk, monkeypatch, message):
+    """It hands over the lines first and ends its turn later. If that breaks, "tell me again" would have them done twice."""
+    async def go():
+        d = desk(model=codex(monkeypatch, CODEX_CALLS, ("error", {"error": {"message": message}, "willRetry": False})))
+        await d.hear(TASK)
+        await until(lambda: any("connection to the AI was lost" in s for s in d.said), what="told aloud")
+        assert d.sent == ["+a", "-a"] and "tell me again" not in str(d.shown)
+    run(go())
+
+
+@pytest.mark.parametrize("vendor", ["gemini", "openrouter"])
+def test_a_connection_that_breaks_after_the_end_mark_took_nothing(desk, monkeypatch, vendor):
+    async def go():
+        import httpx
+        made = pretend_internet(monkeypatch, Wire(SAYS[vendor]("On it. \n> press a", "STOP" if vendor == "gemini" else "stop"), httpx.ReadError("gone")))
+        d = desk(model=make(vendor))
+        await d.hear(TASK)
+        await quiet()
+        assert len(made) == 1 and d.sent == ["+a", "-a"] and d.said == ["On it."] and ("state", "problem") not in d.shown
+    run(go())
+
+
 @pytest.mark.parametrize("status", ["interrupted", "failed"])
 def test_codex_ends_its_turn_too_soon(monkeypatch, status):
     async def go():

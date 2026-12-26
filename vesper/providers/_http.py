@@ -107,11 +107,14 @@ def safe_error_text(body: bytes, limit: int = 400, secrets: tuple[str, ...] = ()
 
 
 @asynccontextmanager
-async def network_errors(secrets: tuple[str, ...] = ()) -> AsyncIterator[None]:
-    """A connection that fails is a ProviderError like every other failure, so that it is tried again and told in plain words."""
+async def network_errors(secrets: tuple[str, ...] = (), whole: Callable[[], bool] = lambda: False) -> AsyncIterator[None]:
+    """A connection that fails is a ProviderError like every other failure, so that it is tried again and told in plain words.
+    Once the reply is `whole`, nothing is missing."""
     try:
         yield
     except httpx.HTTPError as e:
+        if whole():
+            return
         raise ProviderError(f"network error: {type(e).__name__}: {e}", secrets=secrets) from e
 
 
@@ -133,7 +136,7 @@ async def sse_json(
     A body that ends without one of these or [DONE] was cut off on its way, however properly the connection was closed.
     """
     whole = False
-    async with network_errors(secrets), client(base_url).stream("POST", url, headers=headers, json=payload) as resp:
+    async with network_errors(secrets, lambda: whole), client(base_url).stream("POST", url, headers=headers, json=payload) as resp:
         if resp.status_code >= 400:
             body = await resp.aread()
             ra = parse_retry_after(resp.headers.get("retry-after"))

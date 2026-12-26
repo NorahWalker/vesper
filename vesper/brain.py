@@ -48,6 +48,10 @@ def is_hard(said: str) -> bool:
     return _HARD.search(fold(said)) is not None
 
 
+# A provider that is gone in the middle of a reply, in its own words or in those of Codex
+_LOST = re.compile(r"^network error|^HTTP 5\d\d|connection|disconnect|timed? ?out|exited|closed|overloaded|unavailable", re.I)
+
+
 class Brain:
     def __init__(self, host: "Host") -> None:
         self.host = host
@@ -191,8 +195,13 @@ class Brain:
                     self._never_began(said)
                     return ""
                 for attempt in (1, 2):
+                    written: list[str] = []
+
+                    def tell(piece: str) -> None:
+                        written.append(piece)
+                        on_text(piece)
                     try:
-                        return await self._turn(my, said, text, pictures, on_text, on_hard)
+                        return await self._turn(my, said, text, pictures, tell, on_hard)
                     except (ProviderError, OSError) as e:
                         log.warning("turn failed (attempt %d): %s", attempt, e)
                         if after:
@@ -200,7 +209,9 @@ class Brain:
                         if my != self.turn_id:
                             return ""  # stopped anyway
                         delay = blip_delay(e)
-                        if self.acted and (isinstance(e, OSError) or str(e).startswith("network error")):
+                        if self.acted and (isinstance(e, OSError) or _LOST.search(str(e))):
+                            # The user is asked what is missing, and what they say next is about this.
+                            self.recent.append((said[:500], f"{''.join(written).strip()[-500:]} (the connection was lost here)".strip()))
                             raise RuntimeError(f"connection lost: {e}") from e
                         if attempt == 2 or self.acted or delay is None:
                             raise RuntimeError(str(e)) from e

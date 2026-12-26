@@ -22,7 +22,7 @@ def claude() -> AnthropicProvider:
 
 
 def problems(d) -> list[str]:
-    return [s[1] for s in d.shown if s[0] == "caption" and ("can't reach the AI" in s[1] or "was lost halfway" in s[1])]
+    return [s[1] for s in d.shown if s[0] == "caption" and ("can't reach the AI" in s[1] or "connection to the AI was lost" in s[1])]
 
 
 def test_lost_after_a_step(desk, monkeypatch):
@@ -34,7 +34,7 @@ def test_lost_after_a_step(desk, monkeypatch):
         assert d.held == [] and not steps_threads() and d.idle and len(problems(d)) == 1
         await d.hear(NEXT)
         await until(lambda: "On it." in d.said)
-        assert d.sent == ["+shift", "-shift", "+b", "-b"] and "lost halfway" in d.said[0] and d.said[-1] == "On it."
+        assert d.sent == ["+shift", "-shift", "+b", "-b"] and "connection to the AI was lost" in d.said[0] and d.said[-1] == "On it."
     run(go())
 
 
