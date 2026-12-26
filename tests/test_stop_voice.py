@@ -9,13 +9,16 @@ import pytest
 from desk import SILENCE, N, desk, quiet, run, until  # noqa: F401 - desk is a fixture
 
 from vesper.voice.ears import Heard
+from vesper.win.screen import Element
 
 TASK = "soạn mail cho Nam hẹn mai gặp"
 WAITING = "xoá file báo cáo"
 
 STOPS = ["Dừng lại.", "Đừng gửi.", "Đừng xoá file đó.", "Làm ơn đừng gửi.", "Ok đừng gửi nữa.", "Rồi, đừng gửi.", "Em ơi đừng gửi.", "Chị đừng gửi nhé.", "Thôi đừng gửi.",
          "Vesper ơi, làm ơn đừng gửi.", "Đúng rồi, dừng lại!", "đúng rồi dừng lại", "Đúng rồi đừng gửi", "Đừng, dừng lại!", "Ừ, dừng lại đi.", "Không, đừng!", "DỪNG LẠI", "Khoan đã, đừng bấm.",
-         "Gửi cho Nam, à đừng gửi.", "cái này sai rồi dừng lại ngay", "file này không phải dừng lại đi"]
+         "Gửi cho Nam, à đừng gửi.", "cái này sai rồi dừng lại ngay", "file này không phải dừng lại đi",
+         "Soạn xong đừng gửi nhé.", "Chưa xong đừng gửi.", "Cứ soạn tiếp nhưng đừng gửi.", "Thôi mình đừng gửi nữa.", "Mày đừng gửi.", "Vespa đừng gửi.", "ấy đừng bấm", "đợi một chút đừng gửi",
+         "Tôi bảo dừng lại!", "Đã bảo dừng rồi mà.", "Mày dừng!", "Ngừng lại ngay!"]  # whom it is said to and how it begins cannot all be listed
 OTHERS = ["Đúng.", "Đúng rồi.", "Dùng.", "Dùng lại.", "Dùng Chrome mở trang này.", "Đúng rồi, gửi đi.", "Dựng video này cho tôi.", "Dũng ơi qua đây.", "bấm cái nút dừng",
           "Thôi, cứ làm tiếp đi."]  # its first word alone would be a stop
 
@@ -82,13 +85,53 @@ def test_a_mere_stop_asks_the_model_nothing(desk, main, second):
     run(go())
 
 
+@pytest.mark.parametrize("main,second", [("Đúng, gửi cho Nam.", "đừng gửi cho nam"), ("Bấm nút gửi.", "đừng bấm nút gửi"), ("Send it to Nam now.", "đừng gửi cho nam"), ("Đừng bấm Gửi.", "bấm gửi"),
+                                         ("Đừng bấm Export.", "bấm export")])
+def test_she_does_not_do_the_opposite_of_what_one_of_them_heard(desk, main, second):
+    """They stop her for "don't send it", and the other one wrote "right, send it": those words are no request."""
+    async def go():
+        d, task = await at_work(desk)
+        d.elements = [Element(1, "button", "Gửi", (10, 10, 60, 30)), Element(2, "button", "Export", (10, 50, 60, 70))]
+        await d.say(main, second)
+        await until(lambda: task.done() and d.idle, 1, "free again")
+        await quiet()
+        assert d.sent == ["+shift", "-shift"]
+        assert all("đừng" in q.lower() for q in asked(d)[1:])  # only what says "don't" is passed on
+    run(go())
+
+
+@pytest.mark.parametrize("said,done", [("Dừng nghe.", lambda h: not h.ears.on), ("Đừng nghe nữa.", lambda h: not h.ears.on), ("Đừng nói.", lambda h: h.store.settings.speak_mode == "silent")])
+def test_what_she_does_without_the_model_is_still_done(desk, said, done):
+    """Two words that stop her, and are a command of their own."""
+    async def go():
+        d, task = await at_work(desk)
+        await d.say(said)
+        await until(lambda: task.done() and d.idle, 1, "free again")
+        await until(lambda: done(d.host), 1, said)
+        assert len(d.model.asked) == 1 and d.held == []
+    run(go())
+
+
+def test_one_recogniser_that_breaks_does_not_cost_the_stop(desk):
+    async def go():
+        d, task = await at_work(desk)
+        d.host.ears.on_partial = lambda *a: None
+
+        def broken(x):
+            raise RuntimeError("no memory")
+        await d.say("Dừng lại.", broken)
+        await until(lambda: task.done() and d.idle, 1, "free again")
+        assert d.held == [] and not d.host.todo
+    run(go())
+
+
 def test_what_else_was_said_is_passed_on_once(desk):
     async def go():
         d, task = await at_work(desk)
         await d.say("Làm ơn đừng gửi cho Nam, gửi cho Lan.")
         await until(lambda: task.done() and d.idle, 1, "free again")
         assert len(d.model.asked) == 2 and "Làm ơn đừng gửi cho Nam, gửi cho Lan." in asked(d)[1]
-        assert "Not sure" not in asked(d)[1]  # whoever says that means her
+        assert "not sure it is for you" in d.model.asked[1]  # it may have been said to somebody else, and only the stop is certain
     run(go())
 
 

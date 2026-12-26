@@ -573,8 +573,8 @@ class Host:
         if self._halts(h.text, h.other, *h.each):  # before anything else: also when it is not for her, or not said by name
             halted = True
             self.stop_all()
-        if halted and not self.recorder.on and (len(h.text.split()) <= 2 or any(instant.only_halts(t, s.assistant_name) for t in (h.text, *h.each))):
-            log.info("stopped, and nothing else was said")
+        if halted and self._nothing_else(h, rest):
+            log.info("stopped, and nothing else was said for certain")
             self._early_done.clear()
             self._early_keys.clear()
             self.voice.player.quieter = False
@@ -599,7 +599,7 @@ class Host:
             return
         if not drop and s.tell_apart and not s.need_name and not self._confirm and not self.recorder.on and not self.dictating:
             who, why = self._for_me(h.text, called)
-            sure = who != addressed.OTHER and (halted or who != addressed.UNSURE)
+            sure = who != addressed.OTHER and who != addressed.UNSURE
             if who == addressed.OTHER:
                 drop = why
                 self.overheard.append((time.monotonic(), h.text[:200]))
@@ -625,6 +625,18 @@ class Host:
         self._early_done.clear()
         self._early_keys.clear()
         self.spawn(self.handle(h.text, h.lang, h.other, marks, sure, called, early_done=early_done, early_keys=early_keys, halted=halted))
+
+    def _nothing_else(self, h: Heard, rest: str) -> bool:
+        """Of the words that have just stopped her, none are to be acted on. When only the other recogniser heard the stop, the
+        text may be the opposite of what was said: "đúng, gửi đi" for "đừng gửi đi"."""
+        name = self.store.settings.assistant_name
+        if self.recorder.on and instant.only_halts(h.text, name):
+            return False  # that ends the recording
+        if not instant.halts(h.text, name):
+            return True
+        if (cmd := instant.match(rest)) and cmd.action != "stop":
+            return False  # "dừng nghe", "đừng nói nữa"
+        return len(h.text.split()) <= 2 or any(instant.only_halts(t, name) for t in (h.text, *h.each))
 
     def _for_me(self, text: str, called: bool) -> tuple[str, str]:
         """Whether these words are meant for Vesper, as far as that can be told without the mind."""
@@ -1194,6 +1206,8 @@ class Host:
         if ask.marks:
             return await self._by_pointing(ask)
         ways = [t for t in (ask.text, ask.other) if t]
+        if len({instant.halts(t, self.store.settings.assistant_name) for t in ways}) > 1:
+            return False  # "don't click Export" for one recogniser, "click Export" for the other
         close: dict[str, str] = {}
         wanted = [w for w in map(instant.project, ways) if w]
         for w in wanted:

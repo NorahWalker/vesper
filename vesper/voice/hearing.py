@@ -362,7 +362,14 @@ class Hearing:
             log.warning("main ears: %s", e)
             if second is None:
                 raise
-        words = second.result() if second else []
+        words = []
+        try:
+            words = second.result() if second else []
+        except Exception as e:  # noqa: BLE001 - what the main ears heard may be a stop
+            log.warning("Vietnamese ears: %s", e)
+            if not main:
+                raise
+            second = None
         said = combine(main, words, second is not None)
         if whisper and not wide and said.lang == "vi" and words and alike(main, " ".join(w for w, _ in words)) < 35:
             text = " ".join(w for w, _ in words)  # Whisper makes things up; these do not

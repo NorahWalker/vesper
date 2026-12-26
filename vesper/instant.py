@@ -156,9 +156,8 @@ def _other_dung(text: str) -> bool:
 # What may stand before "dừng" and "đừng" in a clause that begins with them: fillers, "that's right", and whom it is said to.
 _BEFORE = set("""à ạ a ừ ờ ừm ờm ơ ê này nè ok okay oke okê rồi thôi đúng vậy thế được sai nhầm xong khoan đã chờ đợi chút tí không phải làm ơn xin vui lòng
               hãy cứ mau nhanh lẹ giờ bây ngay thì mà nhưng và ơi trời em anh chị bạn cậu cưng please no wait hey hi hello""".split())
-# One recogniser writes no punctuation. After these words a new clause begins all the same.
-_CLAUSE_ENDS = {"rồi", "ơi", "ơn", "thôi", "ok", "okay", "oke", "okê", "đúng", "à", "ạ", "nha", "nhé", "nhá", "này", "nè", "đã", "đi", "please"}
-_NOT_ASKED = {"không", "chưa", "chẳng", "chả", "bị", "tự", "nó", "nói", "bảo", "kêu", "nút"}  # "it doesn't stop", "until I say stop", "the stop button"
+_STOP = {"dừng", "ngừng", "ngưng"}
+_NOT_ASKED = {"không", "chưa", "chẳng", "chả", "bị", "tự", "nó", "nút"}  # right before "dừng": "it doesn't stop", "it stopped", "the stop button"
 _AFTER = set("lại ngay đi nữa hết liền luôn gấp nào nhé nha nhá cho tôi mình tui với giùm giúp đây đó stop".split())
 
 
@@ -167,22 +166,19 @@ def _clauses(text: str) -> list[list[str]]:
 
 
 def halts(text: str, name: str = "Vesper") -> bool:
-    """A clause of these words begins with "dừng" (stop) or "đừng" (don't), with their accents. While Vesper is busy that ends
-    everything, so in doubt it does: a false stop costs a repeated request, a missed one may send or delete something."""
+    """These words say "dừng" (stop) or "đừng" (don't), with their accents. While Vesper is busy that ends everything, so in doubt
+    it does: a false stop costs a repeated request, a missed one may send or delete something. One recogniser writes no punctuation,
+    and the names and fillers that a clause may begin with have no end, so only a "dừng" that clearly tells of something else is left out."""
     before = _BEFORE | set(unicodedata.normalize("NFC", name).lower().split())
-    for words in _clauses(text):
-        for i, w in enumerate(words):
-            if w in ("dừng", "đừng") and (all(x in before for x in words[:i]) or words[i - 1] in _CLAUSE_ENDS or
-                                          w == "dừng" and words[i + 1:] and all(x in _AFTER for x in words[i + 1:]) and words[i - 1] not in _NOT_ASKED):
-                return True
-    return False
+    return any(w == "đừng" or w in _STOP and (all(x in before for x in words[:i]) or words[i - 1] not in _NOT_ASKED and "khi" not in words[:i])
+               for words in _clauses(text) for i, w in enumerate(words))
 
 
 def only_halts(text: str, name: str = "Vesper") -> bool:
     """Nothing is said but to stop: "đúng rồi, dừng lại đi", or any stop that `match` knows, such as "thôi" and "cancel"."""
     if (cmd := match(strip_name(text, name)[1])) and cmd.action == "stop":
         return True
-    rest = _BEFORE | _AFTER | {"dừng", "đừng"} | set(unicodedata.normalize("NFC", name).lower().split())
+    rest = _BEFORE | _AFTER | _STOP | {"đừng"} | set(unicodedata.normalize("NFC", name).lower().split())
     return halts(text, name) and all(w in rest for c in _clauses(text) for w in c)
 
 

@@ -27,7 +27,8 @@ from vesper.voice.ears import BLOCK, RATE
 from vesper.win.screen import Element, View
 
 SILENCE = object()  # the model never says another word
-KEYS = {0x10: "shift", 0x11: "ctrl", 0x0D: "enter", 0x41: "a", 0x42: "b"}
+KEYS = {0x10: "shift", 0x11: "ctrl", 0x0D: "enter", 0x41: "a", 0x42: "b", 0x12: "alt", 0x5B: "win", 0xE8: "nothing"}
+PLACES = {0x2A: "left shift", 0x36: "right shift"}  # a replay says where the key is, not what it is
 BUTTONS = {0x0002: "+left", 0x0004: "-left", 0x0008: "+right", 0x0010: "-right"}
 WINDOW = windows.Win(7, "Untitled - Notepad", "notepad.exe", 4242, (0, 0, 800, 600), False)
 
@@ -131,7 +132,7 @@ class Desk:
     def _send(self, *items) -> None:
         for i in items:
             if i.type == 1:
-                key = f"text {chr(i.ki.wScan)}" if i.ki.dwFlags & 4 else KEYS.get(i.ki.wVk, hex(i.ki.wVk))
+                key = f"text {chr(i.ki.wScan)}" if i.ki.dwFlags & 4 else PLACES[i.ki.wScan] if i.ki.dwFlags & 8 else KEYS.get(i.ki.wVk, hex(i.ki.wVk))
                 self.sent.append(("-" if i.ki.dwFlags & 2 else "+") + key)
             elif name := BUTTONS.get(i.mi.dwFlags):
                 self.sent.append(name)
@@ -157,7 +158,7 @@ class Desk:
             words = text.split()
             return words[:max(1, round(len(words) * min(1.0, len(x) / (0.9 * blocks * BLOCK))))]
         h.hearing.wide = lambda x, language=None: " ".join(part(main, x))
-        h.hearing.viet = lambda x: [(w, i * 0.2) for i, w in enumerate(part(second, x) if second else [])]
+        h.hearing.viet = second if callable(second) else lambda x: [(w, i * 0.2) for i, w in enumerate(part(second, x) if second else [])]
 
         def talk() -> None:
             ears.on = True  # and never opened: no device
