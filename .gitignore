@@ -1,0 +1,21 @@
+# Local runtime data, logs, and user memory
+data/
+
+# Large local models, voice engine binaries, Antigravity CLI, and virtualenv
+models/
+voice_engine/
+agy/
+.venv/
+
+# Local source backups
+dev/backups/
+
+# Python / pytest / OS artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
