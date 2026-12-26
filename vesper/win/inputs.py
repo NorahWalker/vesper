@@ -10,6 +10,7 @@ import ctypes
 import math
 import threading
 import time
+from contextlib import contextmanager
 from ctypes import wintypes
 from typing import Callable
 
@@ -18,6 +19,7 @@ user32 = ctypes.WinDLL("user32", use_last_error=True)
 VESPER_TAG = 0x56535052  # "VSPR"
 ULONG_PTR = ctypes.c_size_t
 TYPE_GAP_S = 0.015
+WHOLE_CLICKS = 3  # a double or triple click is one thing; a longer row of clicks can end after any of them
 MODIFIER_VKS = (0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C)
 _WM_KEYDOWN, _WM_KEYUP, _WM_CHAR = 0x0100, 0x0101, 0x0102
 _WM_MOUSE_BTNS = {
@@ -250,10 +252,14 @@ class Hands:
         self._stop.clear()
         self._expected = None
 
-    def check(self) -> None:
+    def _unless_stopped(self) -> None:
+        """For right before something goes down, with the lock held: a stop may have come since the last check, and let go of the rest of it."""
         if self._stop.is_set():
             self.release_all()
             raise Stopped()
+
+    def check(self) -> None:
+        self._unless_stopped()
         if not self._coexist() and self._expected is not None:
             x, y = cursor()
             ex, ey = self._expected
@@ -272,19 +278,60 @@ class Hands:
             time.sleep(min(0.02, left))
 
     def release_all(self) -> None:
+        """Buttons first: a drag with Ctrl has to end while Ctrl is still down."""
         with self._lock:
-            for vk in reversed(self._held_keys):
-                try:
-                    _send(_key(vk, True))
-                except InputBlocked:
-                    pass
             for b in self._held_buttons:
                 try:
                     _send(_mouse(BUTTONS[b][1]))
                 except InputBlocked:
                     pass
+            for vk in reversed(self._held_keys):
+                try:
+                    _send(_key(vk, True))
+                except InputBlocked:
+                    pass
             self._held_keys.clear()
             self._held_buttons.clear()
+
+    def _put_down(self, keys: list[int], button: str = "") -> None:
+        for vk in keys:
+            _send(_key(vk))
+            self._held_keys.append(vk)
+        if button:
+            _send(_mouse(BUTTONS[button][0]))
+            self._held_buttons.append(button)
+
+    def _let_go(self, keys: list[int], button: str = "") -> None:
+        """The other way round, as far as a stop has not done it yet. What Windows refuses does not keep the rest down."""
+        refused = None
+        with self._lock:
+            if button in self._held_buttons:
+                try:
+                    _send(_mouse(BUTTONS[button][1]))
+                    self._held_buttons.remove(button)
+                except InputBlocked as e:
+                    refused = e
+            for vk in reversed(keys):
+                if vk in self._held_keys:
+                    try:
+                        _send(_key(vk, True))
+                        self._held_keys.remove(vk)
+                    except InputBlocked as e:
+                        refused = e
+        if refused:
+            raise refused
+
+    @contextmanager
+    def _holding(self, keys: list[int], button: str = ""):
+        """Keys, and then a mouse button, are down for a while. They go down together or not at all: a stop lets go under the same
+        lock, so it comes before all of them or after. It does not wait for the end, unless the caller keeps the lock until then."""
+        try:
+            with self._lock:
+                self._unless_stopped()
+                self._put_down(keys, button)
+            yield
+        finally:
+            self._let_go(keys, button)
 
     # -- mouse -----------------------------------------------------------
     def _jump_raw(self, x: float, y: float) -> None:
@@ -333,7 +380,6 @@ class Hands:
 
     def click(self, x: int | None = None, y: int | None = None, button: str = "left", count: int = 1,
               mods: str = "") -> None:
-        down, up = BUTTONS[button]
         if self._coexist():
             if x is not None and y is not None:
                 self.move(x, y)
@@ -347,13 +393,7 @@ class Hands:
 
             def do_click() -> None:
                 time.sleep(0.015)  # hover settle before mouse down so target highlights register
-                with self._holding(keys):
-                    for i in range(count):
-                        _send(_mouse(down))
-                        time.sleep(0.012)
-                        _send(_mouse(up))
-                        if i + 1 < count:
-                            time.sleep(0.04)
+                self._clicks(button, count, keys)
 
             self._vpos = (tx, ty)
             self._on_cursor(tx, ty, "click")
@@ -366,109 +406,80 @@ class Hands:
         self.check()
         tx, ty = (x, y) if x is not None and y is not None else cursor()
         self._on_cursor(tx, ty, "click")
-        keys = parse_combo(mods) if mods else []
-        with self._holding(keys):
+        self._clicks(button, count, parse_combo(mods) if mods else [])
+
+    def _clicks(self, button: str, count: int, keys: list[int]) -> None:
+        with self._lock, self._holding(keys):  # a stop waits for the end, which is near
             for i in range(count):
-                _send(_mouse(down))
-                time.sleep(0.012)
-                _send(_mouse(up))
-                if i + 1 < count:
+                if i:
                     time.sleep(0.04)
+                    if count > WHOLE_CLICKS:
+                        self.check()
+                self._put_down([], button)
+                time.sleep(0.012)
+                self._let_go([], button)
 
     def tap(self, x: int, y: int, hold: float = 0.008) -> None:
         """A click without the glide, for games."""
         self.check()
-        down, up = BUTTONS["left"]
         self._vpos = (x, y)
         self._on_cursor(x, y, "click")
-        if self._coexist():
-            def do_tap() -> None:
-                _send(_mouse(down))
+
+        def do_tap() -> None:
+            with self._holding([], "left"):
                 time.sleep(hold)
-                _send(_mouse(up))
+        if self._coexist():
             self._atomic_at(x, y, do_tap)
             return
         self._jump(x, y)
-        _send(_mouse(down))
-        time.sleep(hold)
-        _send(_mouse(up))
+        do_tap()
 
     def drag(self, points: list[tuple[int, int]], button: str = "left", duration: float = 0.35, mods: str = "") -> None:
         if len(points) < 2:
             raise ValueError("a drag needs at least two points")
-        down, up = BUTTONS[button]
+        keys = parse_combo(mods) if mods else []
         coexist = self._coexist()
         ux, uy = cursor() if coexist else (0, 0)
-        if coexist:
-            self.move(*points[0], _state="drag")
-            self._jump_raw(*points[0])
-        else:
-            self.move(*points[0])
-        keys = parse_combo(mods) if mods else []
-        with self._holding(keys):
-            _send(_mouse(down))
-            self._held_buttons.append(button)
-            try:
+        self.move(*points[0], _state="drag" if coexist else "move")
+        try:
+            if coexist:
+                self._jump_raw(*points[0])
+            with self._holding(keys, button):  # without the lock meanwhile: a drag is long, and a stop does not wait for it
                 time.sleep(0.05)
                 per = max(0.06, duration / (len(points) - 1))
                 for p in points[1:]:
                     self.move(*p, duration=per, _state="drag", _physical=True)
                 time.sleep(0.05)
-            finally:
-                with self._lock:
-                    if button in self._held_buttons:
-                        _send(_mouse(up))
-                        self._held_buttons.remove(button)
-                if coexist:
-                    try:
-                        self._jump_raw(ux, uy)
-                    except InputBlocked:
-                        pass
+        finally:
+            if coexist:
+                try:
+                    self._jump_raw(ux, uy)
+                except InputBlocked:
+                    pass
 
     def scroll(self, notches: float, x: int | None = None, y: int | None = None, horizontal: bool = False,
                mods: str = "") -> None:
         """notches > 0 scrolls down (or right)."""
         keys = parse_combo(mods) if mods else []
         sign = 1 if notches > 0 else -1
-        if self._coexist() and x is not None and y is not None:
-            self.move(x, y, 0.03)
-            def do_scroll() -> None:
-                with self._holding(keys):
-                    for _ in range(max(1, int(round(abs(notches))))):
+
+        def do_scroll() -> None:
+            with self._lock, self._holding(keys):  # a stop waits for one notch: the next check ends it
+                for i in range(max(1, int(round(abs(notches))))):
+                    if i:
                         self.check()
-                        delta = 120 * sign if horizontal else -120 * sign
-                        _send(_mouse(HWHEEL if horizontal else WHEEL, data=delta))
-                        time.sleep(0.006)
-            self._atomic_at(x, y, do_scroll)
-            return
+                    delta = 120 * sign if horizontal else -120 * sign
+                    _send(_mouse(HWHEEL if horizontal else WHEEL, data=delta))
+                    time.sleep(0.006)
         if x is not None and y is not None:
             self.move(x, y, 0.03)
-        with self._holding(keys):
-            for _ in range(max(1, int(round(abs(notches))))):
-                self.check()
-                delta = 120 * sign if horizontal else -120 * sign
-                _send(_mouse(HWHEEL if horizontal else WHEEL, data=delta))
-                time.sleep(0.006)
+            if self._coexist():
+                self._atomic_at(x, y, do_scroll)
+                return
+        self.check()
+        do_scroll()
 
     # -- keyboard --------------------------------------------------------
-    def _holding(self, keys: list[int]):
-        hands = self
-
-        class Hold:
-            def __enter__(self):
-                for vk in keys:
-                    _send(_key(vk))
-                    hands._held_keys.append(vk)
-
-            def __exit__(self, *exc):
-                with hands._lock:  # stop() may be letting go of them at the same moment
-                    for vk in reversed(keys):
-                        if vk in hands._held_keys:
-                            _send(_key(vk, True))
-                            hands._held_keys.remove(vk)
-
-        return Hold()
-
     def wait_modifiers_clear(self, timeout: float = 0.35) -> None:
         """Wait briefly until the user is not physically holding a modifier key."""
         end = time.monotonic() + timeout
@@ -483,10 +494,13 @@ class Hands:
         self.check()
         keys = parse_combo(combo)
         with self._lock:
-            for vk in keys:
-                if vk not in self._held_keys:
-                    _send(_key(vk))
-                    self._held_keys.append(vk)
+            self._unless_stopped()
+            keys = [vk for vk in keys if vk not in self._held_keys]
+            try:
+                self._put_down(keys)
+            except InputBlocked:
+                self._let_go(keys)
+                raise
 
     def release_key(self, combo: str) -> None:
         if combo.strip().lower() == "all":
@@ -507,6 +521,7 @@ class Hands:
             if self._coexist():
                 self._jump_raw(x, y)
         with self._lock:
+            self._unless_stopped()
             _send(_mouse(down))
             if button not in self._held_buttons:
                 self._held_buttons.append(button)
@@ -548,7 +563,9 @@ class Hands:
                 for i in range(0, len(raw), 2):
                     unit = int.from_bytes(raw[i:i + 2], "little")
                     items.extend((_unicode(unit, False), _unicode(unit, True)))
-                _send(*items)
+                with self._lock:
+                    self._unless_stopped()
+                    _send(*items)
             if self._user_event_count:
                 before = self._user_event_count()
             time.sleep(pace)
@@ -577,12 +594,15 @@ class Hands:
         lparam = ((pt.y & 0xFFFF) << 16) | (pt.x & 0xFFFF)
         self._vpos = (int(x), int(y))
         self._on_cursor(int(x), int(y), "click")
-        for i in range(max(1, count)):
-            user32.PostMessageW(wintypes.HWND(pt_hwnd), down_msg, mk, lparam)
-            time.sleep(0.012)
-            user32.PostMessageW(wintypes.HWND(pt_hwnd), up_msg, 0, lparam)
-            if i + 1 < count:
-                time.sleep(0.04)
+        with self._lock:  # as in _clicks
+            for i in range(max(1, count)):
+                if i:
+                    time.sleep(0.04)
+                if i == 0 or count > WHOLE_CLICKS:
+                    self._unless_stopped()
+                user32.PostMessageW(wintypes.HWND(pt_hwnd), down_msg, mk, lparam)
+                time.sleep(0.012)
+                user32.PostMessageW(wintypes.HWND(pt_hwnd), up_msg, 0, lparam)
         return True
 
     def bg_scroll(self, hwnd: int, notches: float, x: int, y: int, horizontal: bool = False) -> bool:
@@ -608,7 +628,9 @@ class Hands:
         vk = keys[0]
         for i in range(max(1, times)):
             self.check()
-            user32.PostMessageW(wintypes.HWND(hwnd), _WM_KEYDOWN, vk, 0)
+            with self._lock:
+                self._unless_stopped()
+                user32.PostMessageW(wintypes.HWND(hwnd), _WM_KEYDOWN, vk, 0)
             time.sleep(0.012)
             user32.PostMessageW(wintypes.HWND(hwnd), _WM_KEYUP, vk, 1 << 31)
             if i + 1 < times:
@@ -624,17 +646,19 @@ class Hands:
                 raise ValueError("refused background typing into a password edit control")
         for ch in text.replace("\r\n", "\n"):
             self.check()
-            if ch == "\n":
-                user32.PostMessageW(wintypes.HWND(hwnd), _WM_KEYDOWN, 0x0D, 0)
-                user32.PostMessageW(wintypes.HWND(hwnd), _WM_KEYUP, 0x0D, 1 << 31)
-            elif ch == "\t":
-                user32.PostMessageW(wintypes.HWND(hwnd), _WM_KEYDOWN, 0x09, 0)
-                user32.PostMessageW(wintypes.HWND(hwnd), _WM_KEYUP, 0x09, 1 << 31)
-            else:
-                raw = ch.encode("utf-16-le")
-                for i in range(0, len(raw), 2):
-                    unit = int.from_bytes(raw[i:i + 2], "little")
-                    user32.PostMessageW(wintypes.HWND(hwnd), _WM_CHAR, unit, 0)
+            with self._lock:
+                self._unless_stopped()
+                if ch == "\n":
+                    user32.PostMessageW(wintypes.HWND(hwnd), _WM_KEYDOWN, 0x0D, 0)
+                    user32.PostMessageW(wintypes.HWND(hwnd), _WM_KEYUP, 0x0D, 1 << 31)
+                elif ch == "\t":
+                    user32.PostMessageW(wintypes.HWND(hwnd), _WM_KEYDOWN, 0x09, 0)
+                    user32.PostMessageW(wintypes.HWND(hwnd), _WM_KEYUP, 0x09, 1 << 31)
+                else:
+                    raw = ch.encode("utf-16-le")
+                    for i in range(0, len(raw), 2):
+                        unit = int.from_bytes(raw[i:i + 2], "little")
+                        user32.PostMessageW(wintypes.HWND(hwnd), _WM_CHAR, unit, 0)
             time.sleep(pace)
         return True
 
