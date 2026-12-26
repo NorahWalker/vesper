@@ -627,7 +627,7 @@ class Host:
         early_keys = set(self._early_keys)
         self._early_done.clear()
         self._early_keys.clear()
-        self.spawn(self.handle(h.text, h.lang, h.other, marks, sure, called, early_done=early_done, early_keys=early_keys, halted=halted))
+        self.spawn(self.handle(h.text, h.lang, h.other, marks, sure, called, early_done=early_done, early_keys=early_keys))
 
     def _nothing_else(self, h: Heard, rest: str) -> bool:
         """Of the words that have just stopped her, none are to be acted on. When only the other recogniser heard the stop, the
@@ -661,9 +661,9 @@ class Host:
         return sum(b.size for b in runs if b.size >= min(2, len(words))) >= 0.7 * max(1, len(words))
 
     async def handle(self, text: str, lang: str, other: str = "", marks: list[Mark] | None = None, sure: bool = True, called: bool = True,
-                     early_done: list[str] | None = None, early_keys: set[str] | None = None, halted: bool = False) -> None:
+                     early_done: list[str] | None = None, early_keys: set[str] | None = None) -> None:
         """New words from the user. While Vesper is busy they wait for their turn; "stop" never waits.
-        `sure`: they are meant for Vesper. `called`: by name, or typed. `halted`: they have stopped her already."""
+        `sure`: they are meant for Vesper. `called`: by name, or typed."""
         s = self.store.settings
         self.voice.player.quieter = False
         named, rest = instant.strip_name(text, s.assistant_name)
@@ -677,8 +677,7 @@ class Host:
             else:
                 self.stop_all()
             return
-        if not halted and self._halts(text, other):
-            halted = True
+        if halted := self._halts(text, other):
             self.stop_all()
             if instant.only_halts(text, s.assistant_name):
                 self.ui.heard.emit(text)

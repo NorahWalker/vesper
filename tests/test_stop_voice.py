@@ -249,14 +249,16 @@ def test_none_of_them_approves_a_question(desk, main, second):
     run(go())
 
 
-def test_no_stays_no(desk):
-    """The question may still be open for a moment when the words of the first recogniser are looked at."""
+@pytest.mark.parametrize("main,second,listening", [("Được rồi nhé.", "đừng xoá nhé", True), ("Đừng nghe nữa.", None, False)])
+def test_no_stays_no(desk, main, second, listening):
+    """The question is still open for a moment when the words are looked at, and the request that asked it waits. They are not
+    only an answer to it."""
     async def go():
-        d, _ = await at_work(desk)
-        d.host._confirm = threading.Event()  # nobody takes the answer away
-        await d.say("Được rồi nhé.", "đừng xoá nhé")
+        d = desk()
+        d.host._confirm, d.host.working = threading.Event(), True  # nobody takes the answer away
+        await d.say(main, second)
         await quiet()
-        assert d.host._confirm.is_set() and d.host._answer is False
+        assert d.host._confirm.is_set() and d.host._answer is False and d.host.ears.on is listening
         d.host.stop_all()
     run(go())
 

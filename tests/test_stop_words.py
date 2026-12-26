@@ -45,7 +45,7 @@ def test_the_end_of_dictation(said, yes):
     ("Dừng", True, True), ("ĐỪNG!", True, True), ("đúng rồi, dừng lại đi", True, True), ("Không, đừng", True, True), ("Vesper ơi, làm ơn dừng lại giùm tôi", True, True),
     ("Làm ơn đừng gửi", True, False), ("sai rồi đừng gửi nữa", True, False), ("Nam ơi đừng gửi", True, False), ("Mở Chrome, rồi dừng video", True, False), ("cái này hỏng dừng lại đi", True, False),
     ("soạn xong đừng gửi nhé", True, False), ("Mày đừng gửi", True, False), ("Vespa đừng gửi", True, False), ("Đã bảo dừng rồi mà", True, False), ("Mày dừng", True, False),
-    ("Tôi bảo dừng lại!", True, False), ("không dừng lại", True, True), ("Ngừng lại ngay!", True, True), ("thôi ngưng", True, True),
+    ("Tôi bảo dừng lại!", True, False), ("không dừng lại", True, True), ("vesper không dừng lại", True, True), ("Bảo nó đừng gửi", True, False), ("Ngừng lại ngay!", True, True), ("thôi ngưng", True, True),
     ("chạy không ngừng", False, False), ("khi nào render dừng thì báo", False, False), ("nó dừng rồi", False, False),
     ("Đúng", False, False), ("đúng rồi", False, False), ("Dùng", False, False), ("Đúng rồi, dùng cái đó", False, False), ("dung lượng ổ C", False, False), ("Dũng", False, False),
     ("thôi", False, True), ("Cancel!", False, True), ("thôi được", False, False), ("bấm nút dừng lại", False, False), ("sao nó không dừng lại", False, False), ("phát tới khi tôi nói dừng", False, False), ("video tự dừng lại", False, False), ("", False, False)])
