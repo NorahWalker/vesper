@@ -1,4 +1,4 @@
-# Developer Handoff: Vesper (Emma Walker)
+# Developer Handoff: Vesper
 
 Last updated: 2026-12-26. Repository: `https://github.com/NorahWalker/vesper` (private, `main` branch).
 

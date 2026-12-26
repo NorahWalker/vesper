@@ -1,6 +1,6 @@
 # Vesper
 
-**Vesper** is a real-time voice-and-vision Windows desktop AI co-pilot powered by assistant **Emma Walker**. You speak (in English or Vietnamese) or type; Vesper sees your screens, understands context and pointer gestures, and operates your mouse and keyboard directly—with its own Midnight Sapphire virtual cursor, mid-sentence streaming execution, and local high-speed reflex loops.
+**Vesper** is a real-time voice-and-vision Windows desktop AI co-pilot. You speak (in English or Vietnamese) or type; Vesper sees your screens, understands context and pointer gestures, and operates your mouse and keyboard directly—with its own Midnight Sapphire virtual cursor, mid-sentence streaming execution, and local high-speed reflex loops. (You can rename the assistant anytime by voice, e.g. *"call yourself Emma"*.)
 
 Vesper does not integrate into apps or other AIs via private APIs. To work with ChatGPT, Claude, Cursor, Premiere, or browsers, it opens and operates their windows like a colleague sitting next to you. Its only cloud reasoning backend is **Google Antigravity**.
 

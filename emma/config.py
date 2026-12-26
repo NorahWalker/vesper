@@ -20,8 +20,8 @@ PACES = ("slow", "normal", "fast")
 @dataclass
 class Settings:
     # who is who
-    assistant_name: str = "Emma"
-    full_name: str = "Emma Walker"
+    assistant_name: str = "Vesper"
+    full_name: str = "Vesper"
     pet_name: str = ""  # optional nickname the user sets
     style: str = ("warm, calm and sure of herself; helpful and direct; "
                   "says so when an idea is bad; never cold, never gushing")
