@@ -440,12 +440,18 @@ class Player(Guard):
         self.release()
 
     def release(self) -> None:
-        for held in list(getattr(self, "held", {}).values()):
+        """Mouse buttons first, then keys, the last one down first: a drag with Ctrl has to end while Ctrl is still down."""
+        for held in sorted(reversed(getattr(self, "held", {}).values()), key=lambda i: i.type):
             try:
                 _send(held)
             except InputBlocked:
                 pass
         self.held = {}
+
+    def _down(self, what: object, down: INPUT, up: INPUT) -> None:
+        self._check()  # the window was looked at since the last time
+        self.held[what] = up
+        _send(down)
 
     def _round(self, demo: Demo) -> None:
         self.held: dict[object, INPUT] = {}
@@ -471,8 +477,7 @@ class Player(Guard):
                 else:
                     if a == 0x1B:
                         self.hands.last_injected_esc = time.monotonic()
-                    self.held[a] = _key(a, b, True)
-                    _send(_key(a, b, False))
+                    self._down(a, _key(a, b, False), _key(a, b, True))
                 continue
             if kind == "down" and 0 <= w < len(demo.windows):
                 before = time.perf_counter()
@@ -485,8 +490,7 @@ class Player(Guard):
             if kind != "up" or not cursor_hidden():
                 _send(_mouse(MOVE | ABS | VDESK, round((nx - vx) * 65535 / max(1, vw - 1)), round((ny - vy) * 65535 / max(1, vh - 1))))
             if kind == "down":
-                self.held["b" + a] = _button(a, True)
-                _send(_button(a, False))
+                self._down("b" + a, _button(a, False), _button(a, True))
             elif kind == "up" and "b" + a in self.held:
                 _send(self.held.pop("b" + a))
             elif kind in ("wheel", "hwheel"):

@@ -58,6 +58,32 @@ def test_called_out_keys_are_not_pressed(ready):
     run(go())
 
 
+def replay(d, events: list[list]) -> demo.Demo:
+    return demo.Demo(events, windows=[{"exe": "notepad.exe", "title": "Untitled - Notepad", "hwnd": 0, "rect": [0, 0, 800, 600]}])
+
+
+def test_a_stopped_replay_ends_a_drag_before_it_lets_go_of_ctrl(ready):
+    """The other way round, Ctrl+drag would become a plain drag: a move instead of a copy."""
+    async def go():
+        d = ready(at_begin=False)
+        task = asyncio.ensure_future(d.host._play(replay(d, [[0.0, "key", 0x11, 0, 0, 0, 0], [0.01, "key", 0x10, 0, 0, 0, 0], [0.02, "down", "left", 0, 50, 50, 0], [9.0, "up", "left", 0, 90, 90, 0]]), 1, 1.0))
+        await until(lambda: d.held == ["ctrl", "shift", "left"])
+        await d.stop()
+        await task
+        assert d.sent == ["+ctrl", "+shift", "+left", "-left", "-shift", "-ctrl"]
+    run(go())
+
+
+@pytest.mark.parametrize("event", [[0.0, "down", "left", 0, 50, 50, 0], [0.0, "key", 0x0D, 0, 0, 0, 0]])
+def test_a_replay_that_is_stopped_while_it_looks_at_the_window_does_nothing_more(ready, event):
+    async def go():
+        d = ready(at_begin=False)
+        d.host.player.front = d.host.stop_all  # the last thing it does before a click or key
+        await d.host._play(replay(d, [event]), 1, 1.0)
+        assert d.sent == []
+    run(go())
+
+
 def test_they_do_begin_without_a_stop(ready):
     """The control: the same game, replay and keys."""
     async def go():
