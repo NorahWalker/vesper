@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from vesper import app, providers
+from vesper import app, demo, providers
 from vesper.config import Store
 from vesper.providers import _http, openai_responses
 from vesper.providers.base import StreamTiming
@@ -122,6 +122,7 @@ class Desk:
         monkeypatch.setattr(app.Voice, "synth", speak)
         monkeypatch.setattr(app.Voice, "_watch", lambda voice: None)
         monkeypatch.setattr(inputs, "_send", self._send)
+        monkeypatch.setattr(demo, "_send", self._send)  # a replay has its own way out
         monkeypatch.setattr(inputs, "cursor", lambda: (5, 5))
         monkeypatch.setattr(inputs, "virtual_screen", lambda: (0, 0, 800, 600))
         for name, value in dict(foreground=WINDOW, list_windows=[WINDOW], at=7, is_elevated=False, focus=True).items():

@@ -159,8 +159,8 @@ class Gamer(Guard):
     def __init__(self, hands, front: Callable[[], object], mic_key: Callable[[], int], grabber: Callable[[], Callable[[Box], np.ndarray]] = screen_grabber,
                  under: Callable[[int, int], int] = lambda x, y: 0,
                  find_text: Callable[[np.ndarray, str], tuple[int, int] | None] = lambda a, text: None,
-                 coexist: Callable[[], bool] = lambda: False) -> None:
-        super().__init__(hands, front, mic_key, coexist)
+                 coexist: Callable[[], bool] = lambda: False, stopped: Callable[[], bool] = lambda: False) -> None:
+        super().__init__(hands, front, mic_key, coexist, stopped)
         self.grabber, self.under, self.find_text = grabber, under, find_text
         self.pause = 0
         self.more: Callable[[], bool] = lambda: True

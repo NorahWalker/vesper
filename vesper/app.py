@@ -173,9 +173,9 @@ class Host:
         self.current: Ask | None = None  # what the mind is on, while it has neither said nor done anything about it
         self.shelf = demo.Shelf(store.folder)
         self.recorder = demo.Recorder(self.eyes, self._mic_vk, lambda: self.demo_stop())
-        self.player = demo.Player(self.hands, self.actor._front, self._mic_vk, lambda: store.settings.coexist_mouse)
+        self.player = demo.Player(self.hands, self.actor._front, self._mic_vk, lambda: store.settings.coexist_mouse, lambda: self.stopping)
         self.gamer = Gamer(self.hands, self.actor._front, self._mic_vk, under=windows.at, find_text=self._find_text,
-                           coexist=lambda: store.settings.coexist_mouse)
+                           coexist=lambda: store.settings.coexist_mouse, stopped=lambda: self.stopping)
         self.runs: demo.Player | Gamer = self.player  # which of the two is at work while `playing`
         self.demo_at = 0.0  # when a recording was last made or played, for "again"
         self.then: int | None = None  # repeat this often as soon as the user has finished showing
@@ -838,6 +838,8 @@ class Host:
         """"Left, down, left": each is pressed as soon as it is said."""
         def go() -> None:
             self.hands.begin()
+            if self.stopping:  # begin() has just made the hands forget it
+                raise Stopped
             for n, k in enumerate(keys):
                 if n:
                     self.hands.pause(0.09)
@@ -1064,8 +1066,7 @@ class Host:
                 return True
             if not found:
                 return False
-            self.todo.appendleft(Ask("", kind="game", play={**spec, "box": found[1]}))
-            return True
+            return await self._game({**spec, "box": found[1]})  # not through the queue, where a stop would be forgotten
 
         def look() -> tuple[int, tuple] | None:
             windows.dpi_aware_thread()
@@ -1077,8 +1078,7 @@ class Host:
             return True
         if not await asyncio.to_thread(windows.focus, found[0]):
             return False
-        self.todo.appendleft(Ask("", kind="game", play={**spec, "box": found[1]}))
-        return True
+        return await self._game({**spec, "box": found[1]})
 
     async def _game(self, spec: dict) -> bool:
         told = 0.0
@@ -1259,15 +1259,20 @@ class Host:
         def run() -> None:
             name = Path(place.path).name
             for w in windows.list_windows():
+                if self.stopping:
+                    return
                 if fold(name) in fold(w.title) and windows.focus(w.hwnd):
                     return
-            self.actor._open(place.path)
+            if not self.stopping:
+                self.actor._open(place.path)
 
         self.ui.state.emit("acting")
         try:
             await asyncio.to_thread(run)
         except (BadStep, OSError) as e:
             self.problem(f"I couldn't open it: {e}")
+            return True
+        if self.stopping:
             return True
         log.info("opened %s in %.0f ms after speech", place.path, (time.perf_counter() - self.t_end) * 1000)
         self._reply_locally(f"Opening {place.name}." if place.name.isascii() else self.line("opening"))

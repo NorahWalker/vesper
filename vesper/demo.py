@@ -21,7 +21,7 @@ from typing import Callable
 from . import safety
 from .win import windows
 from .win.inputs import (ABS, BUTTONS, VESPER_TAG, EXTENDED, HWHEEL, INPUT, KEYBDINPUT, KEYUP, MOVE, SCANCODE, VDESK, WHEEL, Hands,
-                         InputBlocked, Takeover, _mouse, _send, cursor, user32, virtual_screen)
+                         InputBlocked, Stopped, Takeover, _mouse, _send, cursor, user32, virtual_screen)
 from .win.rawinput import Listener, cursor_hidden
 from .win.windows import fold
 
@@ -329,8 +329,9 @@ class Guard:
     """For work that runs by itself: the user's own hand on the mouse or keyboard ends it (unless coexisting)."""
 
     def __init__(self, hands: Hands, front: Callable[[], object], mic_key: Callable[[], int],
-                 coexist: Callable[[], bool] = lambda: False) -> None:
+                 coexist: Callable[[], bool] = lambda: False, stopped: Callable[[], bool] = lambda: False) -> None:
         self.hands, self.front, self.mic_key, self.coexist = hands, front, mic_key, coexist
+        self.stopped = stopped  # the user said stop while this was being prepared
         self.moved: list[tuple[float, int]] = []
         self.taken = False
 
@@ -360,6 +361,8 @@ class Guard:
     @contextmanager
     def watching(self):
         self.hands.begin()
+        if self.stopped():  # begin() has just made the hands forget it
+            raise Stopped
         self.taken, self.moved = False, []
         listener = Listener(self._user)
         listener.start()
