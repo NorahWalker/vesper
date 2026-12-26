@@ -1,13 +1,17 @@
 """Low-level Windows input monitor (WH_KEYBOARD_LL + WH_MOUSE_LL).
 
 Purely observational: CallNextHookEx is always called immediately so user input
-never stalls. Events tagged with VESPER_TAG in dwExtraInfo are ignored so Vesper
-never confuses its own injected input with physical user takeover or Escx2.
+never stalls. Vesper's own clicks pass through here as well, while the hands keep
+their lock, so what Escx2 asks for is done by another thread. Events tagged with
+VESPER_TAG in dwExtraInfo are ignored so Vesper never confuses its own injected
+input with physical user takeover or Escx2.
 """
 
 from __future__ import annotations
 
 import ctypes
+import logging
+import queue
 import threading
 import time
 from ctypes import wintypes
@@ -15,6 +19,7 @@ from typing import Callable
 
 from .inputs import VESPER_TAG
 
+log = logging.getLogger("vesper.hook")
 WH_KEYBOARD_LL = 13
 WH_MOUSE_LL = 14
 WM_KEYDOWN = 0x0100
@@ -91,9 +96,25 @@ class InputMonitor:
         self._hook_thread_id: int | None = None
         self._ready = threading.Event()
         self._stopping = False
+        self._asked: queue.SimpleQueue[bool] = queue.SimpleQueue()  # True: Esc twice. False: the end
+        self._worker: threading.Thread | None = None
+
+    def _start_worker(self) -> None:
+        """Start the thread that does what Esc twice asks for, unless it is there."""
+        if self._worker is None or not self._worker.is_alive():
+            self._asked = queue.SimpleQueue()
+            self._worker = threading.Thread(target=self._work, args=(self._asked,), name="vesper-double-esc", daemon=True)
+            self._worker.start()
+
+    def _work(self, asked: queue.SimpleQueue[bool]) -> None:
+        while asked.get():  # one after another, and none is lost while the one before is still being done
+            try:
+                self.on_double_esc()
+            except Exception:  # noqa: BLE001 - the next one has to work all the same
+                log.exception("Esc twice")
 
     def handle(self, kind: str, keycode: int | None, tagged: bool, now: float | None = None) -> None:
-        """Process a parsed hook event. Exposed for unit testing."""
+        """Process a parsed hook event. Exposed for unit testing. Windows waits for it, so it only gives a signal."""
         if tagged:
             return
         t = time.monotonic() if now is None else now
@@ -104,7 +125,8 @@ class InputMonitor:
                 if t - self._last_esc <= self.DOUBLE_ESC_S:
                     self._last_esc = 0.0
                     if self.on_double_esc:
-                        self.on_double_esc()
+                        self._start_worker()  # there since start(), except in tests that do without it
+                        self._asked.put(True)
                 else:
                     self._last_esc = t
         else:
@@ -185,6 +207,7 @@ class InputMonitor:
             return self
         self._stopping = False
         self._ready.clear()
+        self._start_worker()
         self._thread = threading.Thread(target=self._run, name="vesper-input-hook", daemon=True)
         self._thread.start()
         self._ready.wait(2.0)
@@ -201,3 +224,8 @@ class InputMonitor:
         if self._thread and self._thread.is_alive() and self._thread is not threading.current_thread():
             self._thread.join(timeout=2.0)
         self._hook_thread_id = None
+        if self._worker:
+            self._asked.put(False)
+            if self._worker is not threading.current_thread():
+                self._worker.join(timeout=2.0)
+            self._worker = None

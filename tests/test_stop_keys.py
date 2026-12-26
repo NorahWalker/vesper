@@ -1,4 +1,5 @@
-"""A stop at every moment of a key combination: it goes out whole or not at all, and nothing stays held."""
+"""A stop at every moment of a key combination: it goes out whole or not at all, and nothing stays held. And Esc twice, seen from
+inside the Windows input hook, which every key and click has to pass."""
 
 import threading
 import time
@@ -6,7 +7,7 @@ from types import SimpleNamespace as N
 
 import pytest
 
-from vesper.win import inputs
+from vesper.win import hook, inputs
 from vesper.win.inputs import Hands, InputBlocked, Stopped
 
 NAMES = {0x11: "ctrl", 0x10: "shift", 0x0D: "enter", 0x57: "w", 0x53: "s", 0x41: "a"}
@@ -227,3 +228,106 @@ def test_a_stop_does_not_wait_for_long_work(monkeypatch, work, coexist):
     took, down = time.perf_counter() - t, list(k.down)
     worker.join(5)
     assert took < 0.3 and not down and not k.down and not worker.is_alive()
+
+
+# -- Esc twice -------------------------------------------------------------
+@pytest.fixture
+def monitor():
+    """monitor(what Esc twice does) gives an InputMonitor without a hook in Windows, which is ended after the test."""
+    made = []
+
+    def make(on_double_esc) -> hook.InputMonitor:
+        made.append(hook.InputMonitor(on_double_esc=on_double_esc))
+        return made[-1]
+    yield make
+    for m in made:
+        m.stop()
+
+
+def esc_twice(mon, now: float) -> None:
+    mon.handle("key_down", hook.VK_ESCAPE, tagged=False, now=now)
+    mon.handle("key_down", hook.VK_ESCAPE, tagged=False, now=now + 0.2)
+
+
+def soon(true) -> bool:
+    end = time.monotonic() + 3
+    while not true() and time.monotonic() < end:
+        time.sleep(0.002)
+    return true()
+
+
+def test_the_hook_only_gives_the_signal(monitor):
+    """However long a stop takes, and however often it is asked for: none of them is lost."""
+    began, done, go = [], [], threading.Event()
+
+    def stop() -> None:
+        began.append(threading.current_thread())
+        go.wait(3)
+        done.append(1)
+    mon = monitor(stop)
+    esc_twice(mon, 1.0)
+    assert not done and soon(lambda: began)
+    esc_twice(mon, 2.0)  # while the first is still under way
+    esc_twice(mon, 3.0)
+    assert not done and len(began) == 1
+    go.set()
+    assert soon(lambda: len(done) == 3)
+    assert began[0] is not threading.current_thread() and {(t.name, t.daemon) for t in began} == {("vesper-double-esc", True)}
+
+
+def test_a_stop_that_breaks_does_not_break_the_next(monitor):
+    asked = []
+
+    def stop() -> None:
+        asked.append(threading.current_thread())
+        raise RuntimeError("broken")
+    mon = monitor(stop)
+    esc_twice(mon, 1.0)
+    assert soon(lambda: asked)
+    esc_twice(mon, 2.0)
+    assert soon(lambda: len(asked) == 2) and asked[0] is asked[1]
+
+
+def test_the_thread_for_esc_waits_from_the_start_until_the_end(monkeypatch, monitor):
+    """The hook has nothing to start, and what was asked for before the end is still done."""
+    monkeypatch.setattr(hook.InputMonitor, "_run", lambda self: self._ready.set())  # no real hook
+    waiting = lambda: [t for t in threading.enumerate() if t.name == "vesper-double-esc"]
+    before, asked = waiting(), []
+    mon = monitor(lambda: (time.sleep(0.05), asked.append(1)))
+    for n in (1, 2):  # it can be started again
+        mon.start()
+        assert len(waiting()) == len(before) + 1
+        with monkeypatch.context() as m:
+            m.setattr(hook.threading, "Thread", None)
+            esc_twice(mon, n * 10.0)
+        mon.stop()
+        assert len(asked) == n and waiting() == before
+
+
+def test_the_monitor_can_be_ended_by_what_esc_does(monitor):
+    ended = []
+    mon = monitor(lambda: (mon.stop(), ended.append(1)))
+    t = time.perf_counter()
+    esc_twice(mon, 1.0)
+    assert soon(lambda: ended) and time.perf_counter() - t < 1
+
+
+def test_esc_twice_during_a_click_does_not_hold_up_that_click(monkeypatch, monitor):
+    """The click's own input has to pass through the hook, so the hook must not wait until the click is over."""
+    k, passed = Keyboard(monkeypatch, coexist=True), []
+    mon = monitor(lambda: k.h.stop())
+    send = inputs._send
+
+    def through_the_hook(*items) -> None:
+        if items[0].mi.dwFlags == 0x0002:
+            t = threading.Thread(target=esc_twice, args=(mon, 1.0), daemon=True)
+            t.start()
+            t.join(1)
+            passed.append(not t.is_alive())
+        send(*items)
+    monkeypatch.setattr(inputs, "_send", through_the_hook)
+    k.h.click(30, 30)
+    mon.stop()
+    assert passed == [True] and k.events == ["+left", "-left"]
+    with pytest.raises(Stopped):
+        k.h.check()

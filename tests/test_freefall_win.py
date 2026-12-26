@@ -89,6 +89,7 @@ def test_input_monitor_filters_vesper_tag_and_detects_double_esc():
     # User Esc x2 within 0.6s triggers kill callback
     mon.handle("key_down", hook.VK_ESCAPE, tagged=False, now=2.0)
     mon.handle("key_down", hook.VK_ESCAPE, tagged=False, now=2.2)
+    mon.stop()  # another thread calls it; this waits until it has
     assert mon.user_key_count == 2 and killed == [1]
 
     # Hook struct parsing verifies VESPER_TAG check
