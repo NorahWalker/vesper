@@ -346,6 +346,7 @@ class Host:
                 return False
             ev = threading.Event()
             self._answer, self._confirm = False, ev
+            self.brain.acted = True  # nobody is asked the same thing twice because the connection broke
             s = self.store.settings
             self.ui.confirm.emit(safety.in_vietnamese(reason))
             if s.speak_mode != "silent":
@@ -1386,6 +1387,8 @@ class Host:
             if ask.kind == "follow":
                 return
             mine()
+            if any(c.isalnum() for c in piece):
+                self.brain.acted = True  # said once, so the reply is not asked for again from its beginning
             self.ui.caption.emit(piece, False)
             if self.store.settings.speak_mode != "silent":
                 spoke = True
@@ -1467,6 +1470,8 @@ class Host:
             mine()
             self.ui.state.emit("deep")
             self.speak_now(self.line("deep"))
+            if self.store.settings.speak_mode == "all":
+                self.brain.acted = True  # she has spoken
 
         self.current = None if wake else ask
         self.brain.doubtful = not ask.sure
@@ -1484,6 +1489,8 @@ class Host:
             lost = sum(a.kind == "say" for a in self.todo)
             self.todo.clear()  # they would fail the same way
             self.ui.waiting.emit(0)
+            if str(e).startswith("connection lost") and self.store.settings.speak_mode == "all" and not over():
+                self.voice.say(friendly(str(e)))  # she fell silent in the middle of it, and the user may not be looking
             self.problem(friendly(str(e)) + (f" I dropped the {lost} you had waiting, so say them again later." if lost else ""))
             return False
         finally:
@@ -1560,6 +1567,14 @@ def make_shortcut(link: Path) -> None:
 def friendly(error: str) -> str:
     error = redact.scrub(error)
     low = fold(error)
+    if low.startswith("connection lost"):
+        return "The connection to the AI was lost halfway, so I stopped there. Tell me what is still missing."
+    if low.startswith("network error"):  # before the words below, which such an error may contain: "self-signed", "407 proxy authentication"
+        if "certificate" in low or "ssl" in low:
+            return "I can't get a secure connection to the AI provider. An antivirus, a company network or a wrong clock on this PC may be in the way."
+        if "proxy" in low:
+            return "The proxy doesn't let me through to the AI provider. Check its address and login in Windows."
+        return "I can't reach the AI provider. Check the internet (or local Ollama server) and tell me again."
     if any(w in low for w in ("quota", "exhausted", "limit", "429")):
         return "I've hit the AI rate or quota limit, so I can't think for a while. Quick things like scrolling, opening apps and volume still work."
     if any(w in low for w in ("no gemini api key", "no openai api key", "no anthropic api key", "no openrouter api key",

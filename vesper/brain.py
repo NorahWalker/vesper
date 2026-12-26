@@ -200,6 +200,8 @@ class Brain:
                         if my != self.turn_id:
                             return ""  # stopped anyway
                         delay = blip_delay(e)
+                        if self.acted and (isinstance(e, OSError) or str(e).startswith("network error")):
+                            raise RuntimeError(f"connection lost: {e}") from e
                         if attempt == 2 or self.acted or delay is None:
                             raise RuntimeError(str(e)) from e
                         if not await self._unless_stopped(asyncio.sleep(delay)):
