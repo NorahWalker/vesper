@@ -10,11 +10,12 @@ agy/
 # Local source backups
 dev/backups/
 
-# Python / pytest / OS artifacts
+# Python / pytest / build / OS artifacts
 __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
+dist/
 *.log
 *.tmp
 .DS_Store
