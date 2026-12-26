@@ -153,11 +153,10 @@ def _other_dung(text: str) -> bool:
     return i is not None and words[i] in _NOT_STOP and words[max(0, i - 1):i + 1] != ["thôi", "đừng"]
 
 
-# What may stand before "dừng" and "đừng" in a clause that begins with them: fillers, "that's right", and whom it is said to.
+# What may stand before "dừng" and "đừng" when nothing else is said: fillers, "that's right", and whom it is said to.
 _BEFORE = set("""à ạ a ừ ờ ừm ờm ơ ê này nè ok okay oke okê rồi thôi đúng vậy thế được sai nhầm xong khoan đã chờ đợi chút tí không phải làm ơn xin vui lòng
               hãy cứ mau nhanh lẹ giờ bây ngay thì mà nhưng và ơi trời em anh chị bạn cậu cưng please no wait hey hi hello""".split())
-_STOP = {"dừng", "ngừng", "ngưng"}
-_NOT_ASKED = {"không", "chưa", "chẳng", "chả", "bị", "tự", "nó", "nút"}  # right before "dừng": "it doesn't stop", "it stopped", "the stop button"
+_STOP = {"dừng", "ngừng", "ngưng", "đừng"}
 _AFTER = set("lại ngay đi nữa hết liền luôn gấp nào nhé nha nhá cho tôi mình tui với giùm giúp đây đó stop".split())
 
 
@@ -165,21 +164,19 @@ def _clauses(text: str) -> list[list[str]]:
     return [c.split() for c in re.split(r"[^\w\s]+", unicodedata.normalize("NFC", text).lower()) if c.strip()]
 
 
-def halts(text: str, name: str = "Vesper") -> bool:
-    """These words say "dừng" (stop) or "đừng" (don't), with their accents. While Vesper is busy that ends everything, so in doubt
-    it does: a false stop costs a repeated request, a missed one may send or delete something. One recogniser writes no punctuation,
-    and the names and fillers that a clause may begin with have no end, so only a "dừng" that clearly tells of something else is left out."""
-    before = _BEFORE | set(unicodedata.normalize("NFC", name).lower().split())
-    return any(w == "đừng" or w in _STOP and (all(x in before for x in words[:i]) or words[i - 1] not in _NOT_ASKED and "khi" not in words[:i])
-               for words in _clauses(text) for i, w in enumerate(words))
+def halts(text: str) -> bool:
+    """These words contain "dừng" (stop) or "đừng" (don't), with their accents. While Vesper is busy that ends everything, wherever
+    it stands: one recogniser writes no punctuation, and the names and fillers that a clause may begin with have no end. "The stop
+    button" is a false stop, which costs a repeated request. A missed one may send or delete something."""
+    return any(w in _STOP for words in _clauses(text) for w in words)
 
 
 def only_halts(text: str, name: str = "Vesper") -> bool:
     """Nothing is said but to stop: "đúng rồi, dừng lại đi", or any stop that `match` knows, such as "thôi" and "cancel"."""
     if (cmd := match(strip_name(text, name)[1])) and cmd.action == "stop":
         return True
-    rest = _BEFORE | _AFTER | _STOP | {"đừng"} | set(unicodedata.normalize("NFC", name).lower().split())
-    return halts(text, name) and all(w in rest for c in _clauses(text) for w in c)
+    rest = _BEFORE | _AFTER | _STOP | set(unicodedata.normalize("NFC", name).lower().split())
+    return halts(text) and all(w in rest for c in _clauses(text) for w in c)
 
 
 # Watching the user and repeating what they did.
@@ -412,6 +409,7 @@ def pace(text: str) -> int:
 _PLAY = re.compile(r"(?:(?:hay|giup toi|giup minh|can you|could you|please|now|gio|ban|em|di|go|then|let s|lets|lam|test|do) )*(?:choi|play|giai|solve|danh|lam|test|do|thu)\b(?P<rest>.*)")
 _FILL = re.compile(rf"\b(?:game|tro|cai|van|mot|a|an|the|this|nay|do|giup|cho|toi|minh|me|for|di|nhe|please|with|voi|that|really|very|that su|o|at|round|of|xem|coi|tiep|now|luon|just|tu|by yourself|bai|{_FAST[3:-1]})\b")
 _2048_RE = re.compile(r"\b2048\b|\bhai khong bon tam\b|\btwo thousand forty[- ]eight\b|\bhai nghin khong tram bon muoi tam\b")
+_DONT = re.compile(r"\b(?:stop|quit|don'?t|do not|no more)\b")
 _REACTION_RE = re.compile(r"\b(?:reaction(?: time)?(?: test)?|phan xa|toc do phan xa|bam khi xanh|click when green)\b")
 _TARGETS_RE = re.compile(r"\b(?:aim trainer|aim test|test aim|ban muc tieu|ban hong tam|target test)\b")
 _SEQUENCE_RE = re.compile(r"\b(?:sequence memory|o sang theo thu tu|tri nho chuoi)\b")
@@ -421,6 +419,8 @@ _NUMBERS_RE = re.compile(r"\b(?:chimp test|bam so theo thu tu|number test|schult
 def game(text: str) -> dict[str, Any] | None:
     """"Chơi 2048 nhanh đi", "làm bài test phản xạ": what she can play without the mind."""
     t = normalize(text)
+    if halts(text) or _DONT.search(t):
+        return None  # "đừng bắn mục tiêu nữa" names the game as well
     if _REACTION_RE.search(t) and len(t.split()) <= 10:
         if re.search(r"\b(?:green|xanh)\b", t):
             return {"game": "reaction", "colour": "green"}

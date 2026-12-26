@@ -526,7 +526,7 @@ class Host:
             return False
         busy = self.occupied or self.todo or self.voice.busy or any(j.get("acts") and j["status"] == "running" for j in list(self.jobs.items.values()))
         name = self.store.settings.assistant_name
-        return bool(busy) and any(instant.halts(t, name) or over and instant.only_halts(t, name) for t in heard)
+        return bool(busy) and any(instant.halts(t) or over and instant.only_halts(t, name) for t in heard)
 
     def _on_partial(self, text: str, each: tuple[str, ...] = ()) -> None:
         """Execute safe leading actions mid-sentence while the user is still talking."""
@@ -635,7 +635,7 @@ class Host:
         name = self.store.settings.assistant_name
         if self.recorder.on and instant.only_halts(h.text, name):
             return False  # that ends the recording
-        if not instant.halts(h.text, name):
+        if not instant.halts(h.text):
             return True
         if (cmd := instant.match(rest)) and cmd.action != "stop":
             return False  # "dừng nghe", "đừng nói nữa"
@@ -1215,7 +1215,7 @@ class Host:
         if ask.marks:
             return await self._by_pointing(ask)
         ways = [t for t in (ask.text, ask.other) if t]
-        if len({instant.halts(t, self.store.settings.assistant_name) for t in ways}) > 1:
+        if len({instant.halts(t) for t in ways}) > 1:
             return False  # "don't click Export" for one recogniser, "click Export" for the other
         close: dict[str, str] = {}
         wanted = [w for w in map(instant.project, ways) if w]

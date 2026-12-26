@@ -18,8 +18,9 @@ STOPS = ["Dừng lại.", "Đừng gửi.", "Đừng xoá file đó.", "Làm ơn
          "Vesper ơi, làm ơn đừng gửi.", "Đúng rồi, dừng lại!", "đúng rồi dừng lại", "Đúng rồi đừng gửi", "Đừng, dừng lại!", "Ừ, dừng lại đi.", "Không, đừng!", "DỪNG LẠI", "Khoan đã, đừng bấm.",
          "Gửi cho Nam, à đừng gửi.", "cái này sai rồi dừng lại ngay", "file này không phải dừng lại đi",
          "Soạn xong đừng gửi nhé.", "Chưa xong đừng gửi.", "Cứ soạn tiếp nhưng đừng gửi.", "Thôi mình đừng gửi nữa.", "Mày đừng gửi.", "Vespa đừng gửi.", "ấy đừng bấm", "đợi một chút đừng gửi",
-         "Tôi bảo dừng lại!", "Đã bảo dừng rồi mà.", "Mày dừng!", "Ngừng lại ngay!"]  # whom it is said to and how it begins cannot all be listed
-OTHERS = ["Đúng.", "Đúng rồi.", "Dùng.", "Dùng lại.", "Dùng Chrome mở trang này.", "Đúng rồi, gửi đi.", "Dựng video này cho tôi.", "Dũng ơi qua đây.", "bấm cái nút dừng",
+         "Tôi bảo dừng lại!", "Đã bảo dừng rồi mà.", "Mày dừng!", "Ngừng lại ngay!",
+         "Trước khi gửi thì dừng lại.", "nghe không dừng lại", "Xoá nó dừng lại ngay."]  # whom it is said to and how it begins cannot all be listed
+OTHERS = ["Đúng.", "Đúng rồi.", "Dùng.", "Dùng lại.", "Dùng Chrome mở trang này.", "Đúng rồi, gửi đi.", "Dựng video này cho tôi.", "Dũng ơi qua đây.",
           "Thôi, cứ làm tiếp đi."]  # its first word alone would be a stop
 
 
@@ -97,6 +98,38 @@ def test_she_does_not_do_the_opposite_of_what_one_of_them_heard(desk, main, seco
         await quiet()
         assert d.sent == ["+shift", "-shift"]
         assert all("đừng" in q.lower() for q in asked(d)[1:])  # only what says "don't" is passed on
+    run(go())
+
+
+@pytest.mark.parametrize("said", ["Đừng bắn mục tiêu nữa.", "Dừng bài test phản xạ lại đi.", "Cái aim trainer dừng lại đi.", "Stop the aim trainer.", "Don't play the reaction test."])
+@pytest.mark.parametrize("busy", [True, False])
+def test_a_game_that_is_named_in_a_stop_does_not_start(desk, said, busy):
+    async def go():
+        d, _ = await at_work(desk) if busy else (desk(["Okay. \n"]), None)
+        began = []
+
+        async def start(spec):
+            began.append(spec)
+            return True
+        d.host._board_in_sight = start
+        await d.say(said)
+        await quiet()
+        assert began == [] and (not busy or d.held == [])
+        d.host.stop_all()
+    run(go())
+
+
+@pytest.mark.parametrize("said", ["Chơi aim trainer đi.", "Làm bài test phản xạ đi."])
+def test_a_game_that_is_asked_for_does_start(desk, said):
+    async def go():
+        d, began = desk(), []
+
+        async def start(spec):
+            began.append(spec)
+            return True
+        d.host._board_in_sight = start
+        await d.say(said)
+        await until(lambda: began)
     run(go())
 
 
