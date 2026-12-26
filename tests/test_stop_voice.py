@@ -8,6 +8,7 @@ import time
 import pytest
 from desk import SILENCE, N, desk, quiet, run, until  # noqa: F401 - desk is a fixture
 
+from vesper.app import Ask
 from vesper.voice.ears import Heard
 from vesper.win.screen import Element
 
@@ -254,6 +255,16 @@ def test_it_silences_a_long_answer(desk, said, hushed):
         await d.say(said)
         await quiet()
         assert bool(cut) is hushed
+    run(go())
+
+
+def test_it_empties_a_queue_that_nobody_works_on_yet(desk):
+    async def go():
+        d = desk()
+        d.host.todo.append(Ask(WAITING))
+        await d.say("Đừng xoá.")
+        await quiet()
+        assert not d.host.todo and d.model.asked == []
     run(go())
 
 
