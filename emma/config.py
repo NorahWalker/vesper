@@ -22,9 +22,9 @@ class Settings:
     # who is who
     assistant_name: str = "Emma"
     full_name: str = "Emma Walker"
-    pet_name: str = "sweetheart"  # what Emma calls the user now and then
-    style: str = ("warm, calm and sure of herself; looks after you without making a thing of it; teases a little; "
-                  "bossy about sleep and water; says so when an idea is bad; never cold, never gushing")
+    pet_name: str = ""  # optional nickname the user sets
+    style: str = ("warm, calm and sure of herself; helpful and direct; "
+                  "says so when an idea is bad; never cold, never gushing")
 
     # speaking
     speak_mode: str = "all"  # all | important (questions, results, problems) | silent
@@ -119,8 +119,6 @@ class Store:
     def _load_settings(self) -> Settings:
         raw = self._load("settings.json", {})
         raw.setdefault("pet_name", raw.get("user_en"))  # its name before Emma spoke only English
-        if str(raw.get("style")).startswith("warm, composed and quietly confident; nurturing"):
-            del raw["style"]  # the old default, not something the user wrote
         s = Settings()
         for f in fields(Settings):
             if f.name in raw and isinstance(raw[f.name], type(getattr(s, f.name))):

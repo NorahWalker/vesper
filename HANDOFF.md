@@ -1,6 +1,6 @@
 # Bàn giao: Vesper (Emma Walker)
 
-Cập nhật lần cuối: 26/12/2026. Thư mục dự án: `D:\GTA 67\Emma AI` (Git repo: `https://github.com/NorahWalker/vesper`, private, nhánh `main`).
+Cập nhật lần cuối: 26/12/2026. Thư mục dự án: `Vesper` (Git repo: `https://github.com/NorahWalker/vesper`, private, nhánh `main`).
 
 File này dành cho người tiếp tục làm Emma, là bạn hoặc một phiên Claude mới. Cách dùng Emma hằng ngày nằm trong [README.md](README.md).
 
@@ -27,7 +27,7 @@ File này dành cho người tiếp tục làm Emma, là bạn hoặc một phi�
 |---|---|
 | Kết nối | Emma không nối thẳng vào app hay AI nào. Muốn làm việc với AI khác thì mở cửa sổ của nó và gõ. Ngoại lệ duy nhất là bộ não Google Antigravity |
 | Bộ não | Mặc định Gemini Hydrogen, việc khó dùng Orchestrator (Neon). Không tự đổi model để lấy tốc độ |
-| Ngôn ngữ | Bạn nói tiếng Việt hoặc tiếng Anh, Emma luôn trả lời bằng tiếng Anh. Không xưng "chị" |
+| Ngôn ngữ | Bạn nói tiếng Việt hoặc tiếng Anh, Emma luôn trả lời bằng tiếng Anh |
 | Giọng | Breeze TTS 2, bạn đã duyệt ("ổn rồi"). Không có chức năng nghe thử hay chọn giọng |
 | Mic | Ctrl phải để bật/tắt |
 | Giao diện | Theo màu Onyx (Midnight Sapphire), sang trọng, không rẻ tiền |
@@ -118,7 +118,7 @@ mic -> ears.py -> hearing.py (chữ) -> app.py heard()
 
 ## 5. Số đo
 
-Đo trên máy này. Khi máy đang render hoặc OnyxCore đang chạy thì sẽ chậm hơn.
+Đo trên máy tham chiếu (RTX 3060 12 GB, i5-13500). Khi GPU đang bận tác vụ khác thì sẽ chậm hơn.
 
 | Việc | Thời gian hoặc kết quả |
 |---|---|
@@ -226,9 +226,7 @@ Dự án đã được đưa vào git trên GitHub (`NorahWalker/vesper`, privat
 - **Chỉ một Emma chạy được một lúc.** Mở lần hai sẽ tự thoát.
 - **Quả cầu và chữ trên màn hình không hiện trong ảnh chụp hay video quay màn hình.** Đây là chủ ý, đừng coi là lỗi khi chụp ảnh để kiểm tra.
 - **`never_act_in`** trong `config.py` là danh sách game cấm đụng tới. Emma không tự đổi được danh sách này.
-- **OnyxCore** là dự án khác của bạn, hay chiếm card đồ họa. Đừng tắt nó; xem `nvidia-smi` trước khi tin một số đo.
-- **Ổ D:** còn khoảng 13 GB trống lúc viết file này.
-- **Ghi nhớ cho phiên Claude sau** nằm ở `C:\Users\thanh\.claude\projects\D--GTA-67-Emma-AI\memory\`.
+- Các ghi chú riêng của máy gốc đã được dọn sạch khỏi bản repo này.
 
 ## 10. Hướng làm tiếp
 
