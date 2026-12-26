@@ -1,17 +1,20 @@
 """A whole Vesper at a pretend desk: the real Host, Brain, Live, Actor, Hands and speech queue.
 
 Only the outside is made up: the model says what the test wrote, the screen is one empty picture, keys and clicks land in
-a list, and speech is text. No microphone, no network, no window, no real input.
+a list, and speech is text. No microphone, no network, no window, no real input. `Desk.say` goes the whole way of spoken words:
+sound into the real Ears and Hearing, where only the two recognisers are scripted, and from there into Host.heard.
 """
 
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
 import time
 from types import SimpleNamespace as N
 
 import httpx
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -20,6 +23,7 @@ from vesper.config import Store
 from vesper.providers import _http, openai_responses
 from vesper.providers.base import StreamTiming
 from vesper.win import inputs, windows
+from vesper.voice.ears import BLOCK, RATE
 from vesper.win.screen import Element, View
 
 SILENCE = object()  # the model never says another word
@@ -140,6 +144,32 @@ class Desk:
     # -- what tests do ---------------------------------------------------
     def hear(self, text: str) -> asyncio.Task:
         return asyncio.ensure_future(self.host.handle(text, "vi"))
+
+    async def say(self, main: str, second: str | None = None, *, seconds: float = 1.4, over: bool = True) -> None:
+        """Spoken into the microphone. `main`: what the first recogniser writes; `second`: the Vietnamese one, which knows no
+        punctuation. While it is being said each has only the first part of it. `over`: False when the user goes on talking."""
+        h, ears = self.host, self.host.ears
+        second = " ".join(re.sub(r"[^\w\s]", " ", main).lower().split()) if second is None else second
+        blocks, rng = int(seconds * RATE / BLOCK), np.random.default_rng(1)
+
+        def part(text: str, x) -> list[str]:
+            words = text.split()
+            return words[:max(1, round(len(words) * min(1.0, len(x) / (0.9 * blocks * BLOCK))))]
+        h.hearing.wide = lambda x, language=None: " ".join(part(main, x))
+        h.hearing.viet = lambda x: [(w, i * 0.2) for i, w in enumerate(part(second, x) if second else [])]
+
+        def talk() -> None:
+            ears.on = True  # and never opened: no device
+            for loud, n in ((True, blocks), (False, 80 if over else 0)):
+                for _ in range(n):
+                    if not loud and not ears.recording:
+                        break
+                    ears.on_audio((rng.normal(0, 1, BLOCK) * (0.3 if loud else 0.0005)).astype(np.float32))
+                    time.sleep(0.003)
+        await asyncio.to_thread(talk)
+        if over:
+            await until(lambda: not ears.recording and not ears._writing, what="the words are text")
+            await asyncio.sleep(0.02)
 
     async def stop(self) -> None:
         """As Esc twice does it: from a thread of its own."""

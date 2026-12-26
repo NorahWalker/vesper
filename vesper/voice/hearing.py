@@ -45,6 +45,7 @@ class Said:
     lang: str = "vi"
     other: str = ""  # what the second pair of ears made of it, when that differs
     words: list[tuple[str, float]] = field(default_factory=list)  # each word and when it began, in seconds; Vietnamese only
+    each: tuple[str, ...] = ()  # what either pair of ears wrote, also when it was not used: one of them may have heard "dừng"
 
 
 # -- the Vietnamese ears ---------------------------------------------------
@@ -366,6 +367,7 @@ class Hearing:
         if whisper and not wide and said.lang == "vi" and words and alike(main, " ".join(w for w, _ in words)) < 35:
             text = " ".join(w for w, _ in words)  # Whisper makes things up; these do not
             said = Said(text[:1].upper() + text[1:], "vi", main, words)
+        said.each = tuple(t for t in (main, " ".join(w for w, _ in words)) if t)
         return said
 
     def partial_transcribe(self, x: np.ndarray) -> str:

@@ -271,7 +271,8 @@ def host():
     h, out = Host.__new__(Host), []
     signal = N(emit=lambda *a: None)
     h.store = N(settings=Settings())
-    h.ui = N(state=signal, caption=signal)
+    h.ui = N(state=signal, caption=signal, heard=signal)
+    h.todo, h.jobs, h.stop_all = [], N(items={}), lambda: out.append(1)
     h.voice = N(player=N(quieter=True), busy=False, lately="Hạn chót là ngày mười bốn tháng ba em nhé, chị dừng lại ở đây")
     h.brain, h.ears = N(busy=False), N(on=True)
     h._confirm, h.follow_until, h.last_reply = None, 0.0, "Xong rồi em."

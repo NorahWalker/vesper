@@ -40,19 +40,34 @@ def test_the_end_of_dictation(said, yes):
     assert instant.dictated(said) is yes
 
 
-def test_a_shouted_dont_still_halts_the_work(desk):
-    """It is no stop word, but it is a correction, and those end what is being done."""
+@pytest.mark.parametrize("form", ["NFC", "NFD"])
+@pytest.mark.parametrize("said,halts,only", [
+    ("Dừng", True, True), ("ĐỪNG!", True, True), ("đúng rồi, dừng lại đi", True, True), ("Không, đừng", True, True), ("Vesper ơi, làm ơn dừng lại giùm tôi", True, True),
+    ("Làm ơn đừng gửi", True, False), ("sai rồi đừng gửi nữa", True, False), ("Nam ơi đừng gửi", True, False), ("Mở Chrome, rồi dừng video", True, False), ("cái này hỏng dừng lại đi", True, False),
+    ("Đúng", False, False), ("đúng rồi", False, False), ("Dùng", False, False), ("Đúng rồi, dùng cái đó", False, False), ("dung lượng ổ C", False, False), ("Dũng", False, False),
+    ("thôi", False, True), ("Cancel!", False, True), ("thôi được", False, False), ("bấm nút dừng lại", False, False), ("sao nó không dừng lại", False, False), ("phát tới khi tôi nói dừng", False, False), ("video tự dừng lại", False, False), ("", False, False)])
+def test_a_clause_that_begins_with_stop_or_dont(said, halts, only, form):
+    said = unicodedata.normalize(form, said)
+    assert (instant.halts(said), instant.only_halts(said)) == (halts, only)
+
+
+def test_her_name_may_stand_before_it():
+    assert instant.halts("Bé Na đừng gửi", "Bé Na") and not instant.halts("Bé Na đừng gửi")
+
+
+def test_typed_words_stop_as_well(desk):
     async def go():
-        d = desk(["> hold shift\n", SILENCE], ["Sorry, what should I do? \n"])
+        d = desk(["> hold shift\n", SILENCE])
         task = d.hear("soạn mail cho Nam hẹn mai gặp")
         await until(lambda: d.held)
         await d.hear("Đừng!")
-        await until(lambda: d.held == [] and len(d.model.asked) == 2 and task.done())
-        assert d.model.let_go == 1
+        await until(lambda: d.held == [] and task.done())
+        await quiet()
+        assert d.model.let_go == 1 and len(d.model.asked) == 1 and d.said == []
     run(go())
 
 
-@pytest.mark.parametrize("said,stops", [("Dùng Chrome mở trang này", False), ("Đúng rồi", False), ("Đừng xoá file đó", False), ("Dừng lại", True)])
+@pytest.mark.parametrize("said,stops", [("Dùng Chrome mở trang này", False), ("Đúng rồi", False), ("Đừng xoá file đó", True), ("Dừng lại", True)])
 def test_only_dung_as_in_stop_ends_the_work_in_mid_sentence(desk, said, stops):
     async def go():
         d = desk(["> hold shift\n", SILENCE])

@@ -30,6 +30,7 @@ class Heard:
     other: str = ""  # what the second pair of ears understood, when that differs
     words: list[tuple[str, float]] = field(default_factory=list)  # each word and the moment it began (time.monotonic)
     span: tuple[float, float] = (0.0, 0.0)  # when the talking began and ended
+    each: tuple[str, ...] = ()  # what either pair of ears wrote, also when it was not used
 
 
 def rms(x: np.ndarray) -> float:
@@ -48,10 +49,10 @@ class Ears:
                  muted: Callable[[], bool] = lambda: False, on_pause: Callable[[], None] = lambda: None,
                  on_barge: Callable[[], None] = lambda: None, on_start: Callable[[], None] = lambda: None,
                  patience: Callable[[str], float] = lambda text: 0.6,
-                 on_partial: Callable[[str], None] = lambda text: None) -> None:
+                 on_partial: Callable[..., None] = lambda text, each=(): None) -> None:
         self.on_start = on_start  # the user begins to talk
         self.patience = patience  # the seconds of quiet after these words that mean the user has finished
-        self.on_partial = on_partial  # partial words while the user is still speaking
+        self.on_partial = on_partial  # partial words while the user is still speaking, and what each pair of ears wrote
         self.on_pause = on_pause  # the user stopped talking, perhaps for good: a chance to prepare
         self.on_barge = on_barge  # the user seems to be talking over Vesper
         self.settings, self.hearing = settings, hearing
@@ -228,7 +229,7 @@ class Ears:
                 return
             seconds = len(audio) / RATE
             self.on_heard(Heard(s.text, s.lang, seconds, time.perf_counter() - ended, barge, s.other, [(w, began + t) for w, t in s.words],
-                                (began + (self.PRE_ROLL - 4) * BLOCK / RATE, began + seconds - quiet * BLOCK / RATE)))
+                                (began + (self.PRE_ROLL - 4) * BLOCK / RATE, began + seconds - quiet * BLOCK / RATE), s.each))
             self._writing -= 1
 
         threading.Thread(target=work, daemon=True, name="stt").start()
@@ -238,7 +239,7 @@ class _Speculation:
     """Transcribes while the user is quiet but may still go on."""
 
     def __init__(self, hearing, audio: np.ndarray, patience: Callable[[str], float],
-                 on_partial: Callable[[str], None] = lambda text: None) -> None:
+                 on_partial: Callable[..., None] = lambda text, each=(): None) -> None:
         self.out: Said | None = None
         self.wait: float | None = None  # seconds of quiet that are enough after these words
         self.error: Exception | None = None
@@ -248,7 +249,8 @@ class _Speculation:
                 out = hearing.transcribe(audio)
                 if out.text:
                     self.wait = patience(out.text)
-                    on_partial(out.text)
+                if out.text or out.each:
+                    on_partial(out.text, out.each)
                 self.out = out
             except Exception as e:  # noqa: BLE001 - re-raised in result()
                 self.error = e

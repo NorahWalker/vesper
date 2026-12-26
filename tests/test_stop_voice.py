@@ -1,0 +1,193 @@
+"""What is said into the microphone while Vesper is busy. A false stop is cheap, a missed one is dangerous: a clause that begins with
+"dừng" (stop) or "đừng" (don't) stops everything, whichever of the two recognisers heard it. "Đúng" (right) and "dùng" (use) do not."""
+
+import asyncio
+import time
+
+import pytest
+from desk import SILENCE, N, desk, quiet, run, until  # noqa: F401 - desk is a fixture
+
+from vesper.voice.ears import Heard
+
+TASK = "soạn mail cho Nam hẹn mai gặp"
+WAITING = "xoá file báo cáo"
+
+STOPS = ["Dừng lại.", "Đừng gửi.", "Đừng xoá file đó.", "Làm ơn đừng gửi.", "Ok đừng gửi nữa.", "Rồi, đừng gửi.", "Em ơi đừng gửi.", "Chị đừng gửi nhé.", "Thôi đừng gửi.",
+         "Vesper ơi, làm ơn đừng gửi.", "Đúng rồi, dừng lại!", "đúng rồi dừng lại", "Đúng rồi đừng gửi", "Đừng, dừng lại!", "Ừ, dừng lại đi.", "Không, đừng!", "DỪNG LẠI", "Khoan đã, đừng bấm.",
+         "Gửi cho Nam, à đừng gửi.", "cái này sai rồi dừng lại ngay", "file này không phải dừng lại đi"]
+OTHERS = ["Đúng.", "Đúng rồi.", "Dùng.", "Dùng lại.", "Dùng Chrome mở trang này.", "Đúng rồi, gửi đi.", "Dựng video này cho tôi.", "Dũng ơi qua đây.", "bấm cái nút dừng"]
+
+
+async def at_work(desk):
+    """Shift is held, the model is silent, and one more request waits."""
+    d = desk(["> hold shift\n", SILENCE])
+    task = d.hear(TASK)
+    await until(lambda: d.held)
+    await d.hear(WAITING)
+    assert [a.text for a in d.host.todo] == [WAITING]
+    return d, task
+
+
+def asked(d) -> list[str]:
+    """The words the model was asked with, without what it is told around them."""
+    return [q.rsplit("</context>", 1)[-1] for q in d.model.asked]
+
+
+@pytest.mark.parametrize("said", STOPS)
+def test_a_stop_ends_the_work_and_empties_the_queue(desk, said):
+    async def go():
+        d, task = await at_work(desk)
+        await d.say(said)
+        await until(lambda: task.done() and d.idle, 1, "free again")
+        await quiet()
+        assert d.model.let_go == 1 and d.sent == ["+shift", "-shift"]
+        assert not d.host.todo and not any(WAITING in q for q in asked(d))
+        assert not any(TASK in q for q in asked(d)[1:])  # what was stopped does not come back with what was said
+    run(go())
+
+
+@pytest.mark.parametrize("said", OTHERS)
+def test_other_words_do_not(desk, said):
+    async def go():
+        d, _ = await at_work(desk)
+        await d.say(said)
+        await quiet()
+        assert d.model.let_go == 0 and d.held == ["shift"] and d.host.todo[0].text == WAITING and not d.host.stopping
+        d.host.stop_all()
+    run(go())
+
+
+@pytest.mark.parametrize("main,second", [("Dùng lại.", "dừng lại"), ("Dừng lại.", "dùng lại"), ("Đúng gửi.", "đừng gửi"), ("Đừng gửi.", "đúng gửi"), ("Zoom lại.", "dừng lại"), ("Nhưng lại.", "ngừng lại"), ("Toy story.", "thôi"),
+                                         ("Young girl in the room.", "đừng gửi nữa"), ("Dừng!", ""), ("", "dừng"), ("Thank you for watching.", "dừng lại"), ("Dùng Chrome mở trang này.", "dừng chrome mở trang này")])
+def test_one_of_two_recognisers_is_enough(desk, main, second):
+    async def go():
+        d, task = await at_work(desk)
+        await d.say(main, second)
+        await until(lambda: task.done() and d.idle, 1, "free again")
+        await quiet()
+        assert d.model.let_go == 1 and d.held == [] and not d.host.todo and not any(WAITING in q or TASK in q for q in asked(d)[1:])
+    run(go())
+
+
+@pytest.mark.parametrize("main,second", [("Dùng lại.", "dừng lại"), ("Đúng rồi, dừng lại!", None), ("Dừng!", ""), ("", "dừng"), ("Đừng!", None)])
+def test_a_mere_stop_asks_the_model_nothing(desk, main, second):
+    async def go():
+        d, task = await at_work(desk)
+        await d.say(main, second)
+        await until(lambda: task.done() and d.idle, 1, "free again")
+        await quiet()
+        assert len(d.model.asked) == 1 and d.said == []
+    run(go())
+
+
+def test_what_else_was_said_is_passed_on_once(desk):
+    async def go():
+        d, task = await at_work(desk)
+        await d.say("Làm ơn đừng gửi cho Nam, gửi cho Lan.")
+        await until(lambda: task.done() and d.idle, 1, "free again")
+        assert len(d.model.asked) == 2 and "Làm ơn đừng gửi cho Nam, gửi cho Lan." in asked(d)[1]
+    run(go())
+
+
+@pytest.mark.parametrize("said", ["Đúng rồi, dừng lại ngay cho tôi nhờ một chút", "Làm ơn đừng gửi cái mail đó cho anh Nam nhé"])
+def test_it_stops_before_the_sentence_is_over(desk, said):
+    async def go():
+        d, _ = await at_work(desk)
+        await d.say(said, seconds=2.5, over=False)
+        assert d.host.ears.recording
+        await until(lambda: d.model.let_go == 1 and d.held == [], 0.5, "stopped while still talking")
+        assert not d.host.todo
+    run(go())
+
+
+def test_the_second_recogniser_stops_her_before_the_sentence_is_over(desk):
+    """In the first short silence, not only when it is sure that the user has finished."""
+    async def go():
+        d, _ = await at_work(desk)
+        d.host.ears.END_SILENCE, d.host.ears.patience = 10 ** 6, lambda text: 10 ** 6
+        waiting = asyncio.ensure_future(d.say("Dùng lại.", "dừng lại"))
+        await until(lambda: d.model.let_go == 1, 1, "stopped")
+        assert d.host.ears.recording
+        waiting.cancel()
+    run(go())
+
+
+@pytest.mark.parametrize("said,hushed", [("Đừng đọc nữa.", True), ("Dừng lại.", True), ("Ok, đừng nói nữa.", True), ("Đúng rồi.", False), ("Dùng cái này.", False)])
+def test_it_silences_a_long_answer(desk, said, hushed):
+    """The model finished writing it ten seconds ago; it is still being read aloud."""
+    async def go():
+        d, cut = desk(), []
+        h = d.host
+        h.last_reply, h.replied_at = "Một bài rất dài.", time.perf_counter() - 10
+        h.voice.player.playing = h.voice.speaking = True
+        h.voice.player.clear = lambda: cut.append(1)
+        await d.say(said)
+        await quiet()
+        assert bool(cut) is hushed
+    run(go())
+
+
+def test_it_ends_what_would_happen_later_by_itself(desk):
+    async def go():
+        d = desk()
+        d.host.jobs.items[1] = {"id": 1, "kind": "watch", "title": "gửi khi render xong", "status": "running", "since": time.time(), "result": "", "acts": True}
+        await d.say("Làm ơn đừng gửi.")
+        await quiet()
+        assert d.host.jobs.items[1]["status"] == "stopped"
+    run(go())
+
+
+@pytest.mark.parametrize("main,second", [("Đúng.", None), ("Đúng rồi.", None), ("Đừng.", None), ("Dừng.", None), ("Dùng.", None), ("Ừ.", "đừng"), ("Được.", "dừng"), ("Đúng.", "dừng")])
+def test_none_of_them_approves_a_question(desk, main, second):
+    """A misheard "dừng" must never be a yes."""
+    async def go():
+        d = desk(["> confirm delete the report\n> press a\n", SILENCE])
+        d.hear(TASK)
+        await until(lambda: d.host._confirm)
+        await d.say(main, second)
+        await until(lambda: not d.host._confirm)
+        await quiet()
+        assert d.sent == [] and not d.host._answer
+        d.host.stop_all()
+    run(go())
+
+
+def test_a_stop_needs_no_name(desk):
+    """"Only when called by name" is about answering. The rest of such a sentence is still not for her."""
+    async def go():
+        d, task = await at_work(desk)
+        d.host.store.settings.need_name = True
+        await d.say("Làm ơn đừng gửi cho Nam.")
+        await until(lambda: task.done() and d.idle, 1, "free again")
+        await quiet()
+        assert d.held == [] and not d.host.todo and len(d.model.asked) == 1
+    run(go())
+
+
+def test_an_early_stop_survives_an_empty_final_text(desk):
+    async def go():
+        d, task = await at_work(desk)
+        d.host._on_partial("đừng")
+        d.host.heard(Heard("", "", 0.2, 0.0))
+        await until(lambda: task.done() and d.idle, 1, "free again")
+        assert len(d.model.asked) == 1
+    run(go())
+
+
+def test_words_that_are_dictated_are_typed(desk):
+    async def go():
+        d = desk()
+        d.host.dictating = True
+        await d.say("Đừng lo em nhé.")
+        await until(lambda: d.sent[-1:] == ["-text  "] and "-text ." in d.sent)
+        assert d.host.dictating and "".join(s[-1] for s in d.sent if s.startswith("+text")) == "Đừng lo em nhé. "
+    run(go())
+
+
+def test_with_nothing_to_stop_it_is_an_ordinary_request(desk):
+    async def go():
+        d = desk(["Okay. \n"])
+        await d.say("Vesper ơi, đừng để máy tự ngủ nhé.")
+        await until(lambda: d.said)
+        assert len(d.model.asked) == 1 and "đừng để máy tự ngủ" in asked(d)[0] and d.said == ["Okay."]
+    run(go())

@@ -515,9 +515,23 @@ class Host:
         self.hands.scroll(notches)
         self.view_job = None
 
-    def _on_partial(self, text: str) -> None:
+    def _halts(self, *heard: str, over: bool = True) -> bool:
+        """Vesper has something to stop, and one of these says so. `heard`: the same words as each recogniser wrote them.
+        `over`: the sentence is; before that a "thôi" may still become "thôi được, làm tiếp đi"."""
+        if (self.recorder.on or self.dictating) and not self.occupied:  # the user's own recording, and words to type
+            return False
+        busy = self.occupied or self.todo or self.voice.busy or any(j.get("acts") and j["status"] == "running" for j in list(self.jobs.items.values()))
+        name = self.store.settings.assistant_name
+        return bool(busy) and any(instant.halts(t, name) or over and instant.only_halts(t, name) for t in heard)
+
+    def _on_partial(self, text: str, each: tuple[str, ...] = ()) -> None:
         """Execute safe leading actions mid-sentence while the user is still talking."""
         s = self.store.settings
+        if self._halts(text, *each, over=False):
+            log.info("stopped in the middle of a sentence")
+            self._early_keys.add("halt")
+            self.stop_all()
+            return
         if not text or self.dictating or self.recorder.on or s.mode == "guide" or self._confirm:
             return
         if s.tell_apart and not s.need_name and addressed.is_other_partial(text, s.assistant_name):
@@ -530,7 +544,7 @@ class Host:
         if not early:
             return
         key = f"{early.action}:{sorted(early.args.items())}"
-        if key in self._early_keys:
+        if key in self._early_keys or "halt" in self._early_keys and early.action != "stop":
             return
         if early.action == "stop":
             self._early_keys.add(key)
@@ -554,6 +568,17 @@ class Host:
     def heard(self, h: Heard) -> None:
         s = self.store.settings
         named, rest = instant.strip_name(h.text, s.assistant_name)
+        halted = "halt" in self._early_keys
+        if self._halts(h.text, h.other, *h.each):  # before anything else: also when it is not for her, or not said by name
+            halted = True
+            self.stop_all()
+        if halted and (len(h.text.split()) <= 2 or any(instant.only_halts(t, s.assistant_name) for t in (h.text, *h.each))):
+            log.info("stopped, and nothing else was said")
+            self._early_done.clear()
+            self._early_keys.clear()
+            self.voice.player.quieter = False
+            self.ui.heard.emit(h.text or next(iter(h.each), ""))
+            return
         drop = ""
         if not h.text:
             drop = "no words"
@@ -573,7 +598,7 @@ class Host:
             return
         if not drop and s.tell_apart and not s.need_name and not self._confirm and not self.recorder.on and not self.dictating:
             who, why = self._for_me(h.text, called)
-            sure = who != addressed.OTHER and who != addressed.UNSURE
+            sure = who != addressed.OTHER and (halted or who != addressed.UNSURE)
             if who == addressed.OTHER:
                 drop = why
                 self.overheard.append((time.monotonic(), h.text[:200]))
@@ -598,7 +623,7 @@ class Host:
         early_keys = set(self._early_keys)
         self._early_done.clear()
         self._early_keys.clear()
-        self.spawn(self.handle(h.text, h.lang, h.other, marks, sure, called, early_done=early_done, early_keys=early_keys))
+        self.spawn(self.handle(h.text, h.lang, h.other, marks, sure, called, early_done=early_done, early_keys=early_keys, halted=halted))
 
     def _for_me(self, text: str, called: bool) -> tuple[str, str]:
         """Whether these words are meant for Vesper, as far as that can be told without the mind."""
@@ -620,9 +645,9 @@ class Host:
         return sum(b.size for b in runs if b.size >= min(2, len(words))) >= 0.7 * max(1, len(words))
 
     async def handle(self, text: str, lang: str, other: str = "", marks: list[Mark] | None = None, sure: bool = True, called: bool = True,
-                     early_done: list[str] | None = None, early_keys: set[str] | None = None) -> None:
+                     early_done: list[str] | None = None, early_keys: set[str] | None = None, halted: bool = False) -> None:
         """New words from the user. While Vesper is busy they wait for their turn; "stop" never waits.
-        `sure`: they are meant for Vesper. `called`: by name, or typed."""
+        `sure`: they are meant for Vesper. `called`: by name, or typed. `halted`: they have stopped her already."""
         s = self.store.settings
         self.voice.player.quieter = False
         named, rest = instant.strip_name(text, s.assistant_name)
@@ -636,6 +661,12 @@ class Host:
             else:
                 self.stop_all()
             return
+        if not halted and self._halts(text, other):
+            halted = True
+            self.stop_all()
+            if instant.only_halts(text, s.assistant_name):
+                self.ui.heard.emit(text)
+                return
         if self.dictating and not named:
             if instant.dictated(rest):
                 self._dictation(False)
@@ -657,7 +688,7 @@ class Host:
             if instant.shows(rest):
                 self._reply_locally(self.line("back"))
                 return
-        if self._confirm:
+        if self._confirm and not halted:  # a stop has answered it with no, whatever the other recogniser wrote
             yes = safety.is_yes(text, s.assistant_name)
             self.answer(yes)
             if yes or len(text.split()) <= 3:
@@ -683,7 +714,7 @@ class Host:
             self.ui.waiting.emit(0)
             return
         other = instant.strip_name(other, s.assistant_name)[1]
-        ask = Ask(rest, lang, end=self.t_end, instead=sure and instant.changes_mind(rest), other=other, marks=marks or [], sure=sure, called=called,
+        ask = Ask(rest, lang, end=self.t_end, instead=halted or sure and instant.changes_mind(rest), other=other, marks=marks or [], sure=sure, called=called,
                   early_keys=set(early_keys or ()))
         if early_done:
             ask.hint = "Already done mid-speech while the user was speaking: " + "; ".join(early_done) + \
