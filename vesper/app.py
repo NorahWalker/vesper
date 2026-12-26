@@ -116,6 +116,8 @@ def _doing(s: Step) -> str:
 class Host:
     """Everything the parts need from each other. Methods are safe from any thread."""
 
+    stops = 0  # how often everything was stopped, for what is asked for but not in the queue yet
+
     def __init__(self, store: Store, bridge) -> None:
         self.store, self.ui = store, bridge
         self.hook = InputMonitor(on_double_esc=self._on_double_esc)
@@ -367,6 +369,7 @@ class Host:
     def stop_all(self) -> None:
         """Hands, voice and thinking stop now, and nothing waits any longer."""
         self.dictating, self.following = False, ""
+        self.stops += 1
         self.todo.clear()
         self.stopping = True  # after the queue is empty: a request that `_work` took from it just before still sees this
         for j in list(self.jobs.items.values()):  # nor may anything happen by itself later
@@ -709,8 +712,10 @@ class Host:
         if self.recorder.on:
             tail = instant.finished(rest)
             if tail is not None:
-                times = self.then
+                times, stops = self.then, self.stops
                 await asyncio.to_thread(self.demo_stop, not tail and times is None)
+                if self.stops != stops:
+                    return  # meanwhile the user has said stop
                 if tail:
                     await self.handle(tail, lang)
                 elif times is not None and self.shelf.last and self.shelf.last.events:
@@ -989,11 +994,15 @@ class Host:
 
     def demo_play(self, name: str = "", times: int = 1, speed: float = 1.0) -> demo.Demo:
         """Next in line, right after what is being done now."""
+        play = self._recording(name, times, speed)
+        self.todo.appendleft(Ask("", kind="play", play=play))
+        return play["d"]
+
+    def _recording(self, name: str = "", times: int = 1, speed: float = 1.0) -> dict:
+        """What `_play` needs."""
         if self.store.settings.mode == "guide":
             raise demo.DemoError("guide mode is on, so nothing gets clicked")
-        d = self.shelf.get(name)
-        self.todo.appendleft(Ask("", kind="play", play={"d": d, "times": max(0, min(int(times), 10_000)), "speed": speed}))
-        return d
+        return {"d": self.shelf.get(name), "times": max(0, min(int(times), 10_000)), "speed": speed}
 
     async def _play(self, d: demo.Demo, times: int, speed: float) -> bool:
         risks = d.risks(times)
@@ -1037,7 +1046,8 @@ class Host:
             self._reply_locally("Okay, it's all yours.")
         except (demo.DemoError, GameError, BadStep, InputBlocked, ValueError, OSError) as e:
             log.info("got stuck: %s", e)
-            self.todo.appendleft(Ask(stuck(e), kind="report"))
+            if not self.stopping:
+                self.todo.appendleft(Ask(stuck(e), kind="report"))
         finally:
             self.playing, self.demo_at = False, time.perf_counter()
             self.ui.note.emit("")
@@ -1132,7 +1142,7 @@ class Host:
                     self.demo_start(a.get("then"))
                     self._reply_locally(self.line("watching"))
                 else:
-                    self.demo_play(times=a["times"])
+                    return await self._play(**self._recording(times=a["times"]))  # not through the queue, where a stop would be forgotten
             except demo.DemoError as e:
                 self._reply_locally(f"I can't do that one: {e}.")
             return True

@@ -21,7 +21,7 @@ from typing import Callable
 from . import safety
 from .win import windows
 from .win.inputs import (ABS, BUTTONS, VESPER_TAG, EXTENDED, HWHEEL, INPUT, KEYBDINPUT, KEYUP, MOVE, SCANCODE, VDESK, WHEEL, Hands,
-                         InputBlocked, Stopped, Takeover, _mouse, _send, cursor, user32, virtual_screen)
+                         InputBlocked, Stopped, Takeover, _mouse, _send, cursor, quietly, user32, virtual_screen)
 from .win.rawinput import Listener, cursor_hidden
 from .win.windows import fold
 
@@ -278,11 +278,11 @@ def clean(raw: list[list], fronts=(), passwords=(), names=None, mic_key: int = 0
                     drop.add(n)
                     secrets = True
                     continue
-                if e[2] == 0x1B and ("key", 0x1B) not in down:
+                if e[2] == 0x1B and ("key", 0x1B, _place(e[3])) not in down:
                     escapes.append(n)
-                down.setdefault(("key", e[2]), n)
+                down.setdefault(("key", e[2], _place(e[3])), n)
             else:
-                first = down.pop(("key", e[2]), None)
+                first = down.pop(("key", e[2], _place(e[3])), None)
                 if first is None:
                     drop.add(n)
                 elif is_mic(e) and all(raw[k][1] != "key" or raw[k][2] == e[2] for k in range(first, n)):
@@ -295,7 +295,7 @@ def clean(raw: list[list], fronts=(), passwords=(), names=None, mic_key: int = 0
                 drop.add(n)
     if len(escapes) > 1 and raw[escapes[-1]][0] - raw[escapes[-2]][0] < 0.65 and raw[-1][0] - raw[escapes[-1]][0] < 1.5:
         drop.update(k for k in range(escapes[-2], len(raw)) if raw[k][1] == "key" and raw[k][2] == 0x1B)  # that meant "done"
-    drop.update(n for (what, _), n in down.items() if what == "key" and is_mic(raw[n]))
+    drop.update(n for (what, *_), n in down.items() if what == "key" and is_mic(raw[n]))
     keep = [n for n in range(len(raw)) if n not in drop]
     while keep and raw[keep[-1]][1] == "move":
         keep.pop()  # on the way to nowhere, after the last thing done
@@ -309,6 +309,11 @@ def clean(raw: list[list], fronts=(), passwords=(), names=None, mic_key: int = 0
 
 
 # -- doing it again ------------------------------------------------------
+def _place(code: int) -> int:
+    """Where the key is, whether it goes down or up. Both Shifts have the same number, and so have both Ctrl and both Alt."""
+    return code & ~(1 << 16)
+
+
 def _key(vk: int, code: int, up: bool) -> INPUT:
     scan, flags = code & 0xFFFF, code >> 16
     i = INPUT(type=1)
@@ -441,12 +446,13 @@ class Player(Guard):
 
     def release(self) -> None:
         """Mouse buttons first, then keys, the last one down first: a drag with Ctrl has to end while Ctrl is still down."""
-        for held in sorted(reversed(getattr(self, "held", {}).values()), key=lambda i: i.type):
+        held, self.held = getattr(self, "held", {}), {}
+        ups = list(reversed(held.values()))
+        for up in (*(i for i in ups if i.type == 0), *quietly(k[0] for k in held if isinstance(k, tuple)), *(i for i in ups if i.type == 1)):
             try:
-                _send(held)
+                _send(up)
             except InputBlocked:
                 pass
-        self.held = {}
 
     def _down(self, what: object, down: INPUT, up: INPUT) -> None:
         self._check()  # the window was looked at since the last time
@@ -471,13 +477,14 @@ class Player(Guard):
                 _send(_mouse(MOVE, a, b))
                 continue
             if kind == "key":
+                key = a, _place(b)
                 if b >> 16 & 1:
-                    if a in self.held:
-                        _send(self.held.pop(a))
+                    if key in self.held:
+                        _send(self.held.pop(key))
                 else:
                     if a == 0x1B:
                         self.hands.last_injected_esc = time.monotonic()
-                    self._down(a, _key(a, b, False), _key(a, b, True))
+                    self._down(key, _key(a, b, False), _key(a, b, True))
                 continue
             if kind == "down" and 0 <= w < len(demo.windows):
                 before = time.perf_counter()

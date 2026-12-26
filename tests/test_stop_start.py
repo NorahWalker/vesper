@@ -2,6 +2,7 @@
 
 import asyncio
 import threading
+import time
 
 import numpy as np
 import pytest
@@ -50,6 +51,56 @@ def test_a_replay_does_not_begin(ready):
     run(go())
 
 
+PRESS_A = [[0.0, "key", 0x41, 0, 0, 0, 0], [0.05, "key", 0x41, 1 << 16, 0, 0, 0]]
+
+
+def test_a_replay_that_was_asked_for_does_not_begin(ready):
+    """Where the queue takes it up, it would forget the stop."""
+    async def go():
+        d = ready(at_begin=False)
+        d.host.shelf.last, d.host.demo_at = replay(d, PRESS_A), time.perf_counter()
+        d.host.shelf.get = lambda name="": d.host.stop_all() or d.host.shelf.last
+        await d.hear("làm lại 3 lần")
+        await quiet()
+        assert d.did == [] and d.sent == [] and not d.host.todo
+    run(go())
+
+
+@pytest.mark.parametrize("said,then", [("xong rồi", 5), ("xong rồi, giờ làm lại 5 lần", None)])
+@pytest.mark.parametrize("stopped", [True, False])
+def test_a_stop_while_the_recording_is_put_away_keeps_it_from_being_repeated(ready, said, then, stopped):
+    async def go():
+        d = ready(at_begin=False)
+        h = d.host
+
+        def put_away(tell=True):
+            h.recorder.on = False
+            h.shelf.last, h.demo_at = replay(d, PRESS_A), time.perf_counter()
+            if stopped:
+                h.stop_all()
+        h.recorder.on, h.then, h.demo_stop = True, then, put_away
+        await d.hear(said)
+        await quiet()
+        assert bool(d.sent) is not stopped and d.idle
+        h.stop_all()
+    run(go())
+
+
+def test_a_stop_while_it_gives_up_is_not_followed_by_a_report(ready):
+    """The model would be asked to put things right and to go on."""
+    async def go():
+        d = ready(at_begin=False)
+
+        def play(*a):
+            d.host.stop_all()
+            raise demo.DemoError("the window is not where it was")
+        d.host.player.play, d.host.shelf.last, d.host.demo_at = play, replay(d, PRESS_A), time.perf_counter()
+        await d.hear("làm lại 3 lần")
+        await quiet()
+        assert d.model.asked == [] and not d.host.todo
+    run(go())
+
+
 def test_called_out_keys_are_not_pressed(ready):
     async def go():
         d = ready()
@@ -70,7 +121,38 @@ def test_a_stopped_replay_ends_a_drag_before_it_lets_go_of_ctrl(ready):
         await until(lambda: d.held == ["ctrl", "shift", "left"])
         await d.stop()
         await task
-        assert d.sent == ["+ctrl", "+shift", "+left", "-left", "-shift", "-ctrl"]
+        assert d.sent == ["+ctrl", "+shift", "+left", "-left", "+nothing", "-nothing", "-shift", "-ctrl"]
+    run(go())
+
+
+@pytest.mark.parametrize("key,name", [(0x5B, "win"), (0x12, "alt")])
+def test_a_replay_that_is_stopped_after_win_or_alt_opens_nothing(ready, key, name):
+    """Between the two keys of Win+D. Win that comes up alone opens Start, and Alt the menu bar: that is another combination."""
+    async def go():
+        d = ready(at_begin=False)
+        task = asyncio.ensure_future(d.host._play(replay(d, [[0.0, "key", key, 0, 0, 0, 0], [9.0, "key", 0x44, 0, 0, 0, 0]]), 1, 1.0))
+        await until(lambda: d.held == [name])
+        await d.stop()
+        await task
+        assert d.sent == [f"+{name}", "+nothing", "-nothing", f"-{name}"]
+    run(go())
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_a_replay_leaves_neither_shift_down(ready, stopped):
+    """Both have the same number, and only their places tell them apart."""
+    async def go():
+        d = ready(at_begin=False)
+        both = [[0.0, "key", 0x10, 0x2A, 0, 0, 0], [0.01, "key", 0x10, 0x36, 0, 0, 0], [9.0 if stopped else 0.02, "key", 0x10, 0x36 | 1 << 16, 0, 0, 0], [9.1 if stopped else 0.03, "key", 0x10, 0x2A | 1 << 16, 0, 0, 0]]
+        shown = demo.clean(both, [(0.0, 0)], [(0.0, False)])
+        assert len(shown.events) == 4
+        shown.windows = replay(d, []).windows
+        task = asyncio.ensure_future(d.host._play(shown, 1, 1.0))
+        await until(lambda: len(d.sent) >= 2)
+        if stopped:
+            await d.stop()
+        await task
+        assert d.sent[:2] == ["+left shift", "+right shift"] and d.held == []
     run(go())
 
 

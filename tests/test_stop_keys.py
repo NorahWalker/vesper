@@ -10,7 +10,7 @@ import pytest
 from vesper.win import hook, inputs
 from vesper.win.inputs import Hands, InputBlocked, Stopped
 
-NAMES = {0x11: "ctrl", 0x10: "shift", 0x0D: "enter", 0x57: "w", 0x53: "s", 0x41: "a"}
+NAMES = {0x5B: "win", 0x12: "alt", 0xE8: "nothing", 0x11: "ctrl", 0x10: "shift", 0x0D: "enter", 0x57: "w", 0x53: "s", 0x41: "a"}
 CLICKS = {0x0002: "+left", 0x0004: "-left", 0x0800: "wheel"}
 POSTED = {0x0201: "+left", 0x0202: "-left"}
 FAR = 65536  # as many pixels as SendInput has steps, so that a move says where it goes
@@ -135,6 +135,7 @@ WORK = {
     "shift+enter, twice": (lambda h: h.press("shift+enter", 2), [["+shift", "+enter", "-enter", "-shift"]] * 2),
     "hold shift, a": (held(lambda h: h.hold_key("shift"), lambda h: h.press("a")), [["+shift"], ["+a", "-a"]]),
     "hold ctrl+shift, s": (held(lambda h: h.hold_key("ctrl+shift"), lambda h: h.press("s")), [["+ctrl", "+shift"], ["+s", "-s"]]),
+    "hold win, a": (held(lambda h: h.hold_key("win"), lambda h: h.press("a")), [["+win"], ["+a", "-a"]]),
     "hold w, shift+a": (held(lambda h: h.hold_key("w"), lambda h: h.press("shift+a")), [["+w"], ["+shift", "+a", "-a", "-shift"]]),
     "typing": (lambda h: h.type("ă\n"), [["+text ă", "-text ă"], ["+enter", "-enter"]]),
     "tap": (lambda h: h.tap(30, 30), [["+left", "-left"]]),
@@ -157,11 +158,20 @@ WORK = {
 
 
 def let_go(pieces: list[list[str]]) -> list[str]:
-    """These pieces, and then what they left down: buttons first, and keys from the last to the first."""
+    """These pieces, and then what they left down: buttons first, and keys from the last to the first. When
+    nothing else was pressed, a key that does nothing goes before the ones that would be a shortcut of their own."""
     events, down = sum(pieces, []), []
     for e in events:
         down.append(e[1:]) if e[0] == "+" else down.remove(e[1:]) if e[0] == "-" else None
-    return events + ["-" + d for d in sorted(reversed(down), key=lambda d: d != "left")]
+    keys = [d for d in reversed(down) if d != "left"]
+    alone = set(keys) in ({"win"}, {"ctrl", "shift"}) and {e[1:] for e in events} == set(keys)
+    return events + ["-left"] * ("left" in down) + ["+nothing", "-nothing"] * alone + ["-" + d for d in keys]
+
+
+def needed(events: list[str]) -> list[str]:
+    """Without the key that does nothing where another one was pressed before: there it changes nothing."""
+    i = events.index("+nothing") if "+nothing" in events else None
+    return events if i is None or {e[1:] for e in events[:i]} <= {"ctrl", "shift", "win"} else events[:i] + events[i + 2:]
 
 
 @pytest.mark.parametrize("coexist", [False, True], ids=["alone", "beside the user"])
@@ -169,7 +179,7 @@ def let_go(pieces: list[list[str]]) -> list[str]:
 def test_a_stop_never_makes_another_combination(monkeypatch, name, coexist):
     work, pieces = WORK[name]
     whole = Keyboard(monkeypatch, coexist).do(work)
-    assert whole.events == let_go(pieces) and whole.moments > 3
+    assert needed(whole.events) == let_go(pieces) and whole.moments > 3
     wrong = []
     for slow in (False, True):
         for at in range(whole.moments):
@@ -183,7 +193,7 @@ def test_a_stop_never_makes_another_combination(monkeypatch, name, coexist):
                 right = [begun, begun + 1]  # it was just about to go out: either is fine
             clean = not (k.late or k.down or k.h._held_keys or k.h._held_buttons)
             home = not coexist or k.mouse in ((5, 5), whole.mouse)  # the user's own place, unless the mouse is held elsewhere
-            if k.events not in [let_go(pieces[:n]) for n in right] or not clean or not home:
+            if needed(k.events) not in [let_go(pieces[:n]) for n in right] or not clean or not home:
                 wrong.append(f"stop {'inside' if slow else 'at'} moment {at} ({k.kind}, {k.sent} sent): {' '.join(k.events) or 'nothing'}; "
                              f"still down: {k.down}; after the stop: {k.late}; mouse at {k.mouse}")
             with pytest.raises(Stopped):
@@ -210,6 +220,17 @@ def test_holding_two_keys_of_which_one_is_refused_holds_neither(monkeypatch):
     with pytest.raises(InputBlocked):
         k.h.hold_key("ctrl+shift")
     assert k.events == ["+w", "+ctrl", "-ctrl"] and k.h._held_keys == [0x57]
+
+
+@pytest.mark.parametrize("keys,alone", [("win", True), ("alt", True), ("ctrl+shift", True), ("ctrl", False), ("shift", False), ("shift+a", False)])
+def test_what_is_let_go_of_is_no_shortcut_of_its_own(monkeypatch, keys, alone):
+    """Win that comes up alone opens Start, Alt the menu bar, and Ctrl+Shift switches the input language."""
+    k = Keyboard(monkeypatch)
+    k.h.begin()
+    k.h.hold_key(keys)
+    k.h.stop()
+    down = keys.split("+")
+    assert k.events == [f"+{d}" for d in down] + ["+nothing", "-nothing"] * alone + [f"-{d}" for d in reversed(down)] and k.down == []
 
 
 @pytest.mark.parametrize("coexist", [False, True], ids=["alone", "beside the user"])

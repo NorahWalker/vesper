@@ -20,6 +20,7 @@ VESPER_TAG = 0x56535052  # "VSPR"
 ULONG_PTR = ctypes.c_size_t
 TYPE_GAP_S = 0.015
 WHOLE_CLICKS = 3  # a double or triple click is one thing; a longer row of clicks can end after any of them
+_MODIFIERS = {"shift": {0x10, 0xA0, 0xA1}, "ctrl": {0x11, 0xA2, 0xA3}, "alt": {0x12, 0xA4, 0xA5}, "win": {0x5B, 0x5C}}
 MODIFIER_VKS = (0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C)
 _WM_KEYDOWN, _WM_KEYUP, _WM_CHAR = 0x0100, 0x0101, 0x0102
 _WM_MOUSE_BTNS = {
@@ -215,6 +216,15 @@ def _key(vk: int, up: bool = False) -> INPUT:
     return i
 
 
+def quietly(vks) -> list[INPUT]:
+    """To be sent before these keys are let go of without the rest of their combination. Win that comes up alone opens Start, Alt the
+    menu bar, and Ctrl+Shift switches the input language. After another key they do nothing, and this one does nothing itself."""
+    vks = set(vks)
+    kinds = {k for k, sides in _MODIFIERS.items() if sides & vks}
+    alone = vks <= set().union(*_MODIFIERS.values()) and (kinds & {"win", "alt"} or kinds == {"ctrl", "shift"})
+    return [_key(0xE8), _key(0xE8, True)] if alone else []
+
+
 def _unicode(unit: int, up: bool) -> INPUT:
     i = INPUT(type=1)
     i.ki = KEYBDINPUT(0, unit, UNICODE | (KEYUP if up else 0), 0, VESPER_TAG)
@@ -285,9 +295,9 @@ class Hands:
                     _send(_mouse(BUTTONS[b][1]))
                 except InputBlocked:
                     pass
-            for vk in reversed(self._held_keys):
+            for key in (*quietly(self._held_keys), *(_key(vk, True) for vk in reversed(self._held_keys))):
                 try:
-                    _send(_key(vk, True))
+                    _send(key)
                 except InputBlocked:
                     pass
             self._held_keys.clear()
