@@ -242,6 +242,7 @@ class Hands:
     # -- control ---------------------------------------------------------
     def stop(self) -> None:
         self._stop.set()
+        self.release_all()  # here and not in the thread that works: it may be waiting for the rest of a reply
         self._on_cursor(0, 0, "hide")
 
     def begin(self) -> None:
@@ -414,9 +415,10 @@ class Hands:
                     self.move(*p, duration=per, _state="drag", _physical=True)
                 time.sleep(0.05)
             finally:
-                if button in self._held_buttons:
-                    _send(_mouse(up))
-                    self._held_buttons.remove(button)
+                with self._lock:
+                    if button in self._held_buttons:
+                        _send(_mouse(up))
+                        self._held_buttons.remove(button)
                 if coexist:
                     try:
                         self._jump_raw(ux, uy)
@@ -459,10 +461,11 @@ class Hands:
                     hands._held_keys.append(vk)
 
             def __exit__(self, *exc):
-                for vk in reversed(keys):
-                    if vk in hands._held_keys:
-                        _send(_key(vk, True))
-                        hands._held_keys.remove(vk)
+                with hands._lock:  # stop() may be letting go of them at the same moment
+                    for vk in reversed(keys):
+                        if vk in hands._held_keys:
+                            _send(_key(vk, True))
+                            hands._held_keys.remove(vk)
 
         return Hold()
 

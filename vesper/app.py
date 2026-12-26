@@ -1215,7 +1215,8 @@ class Host:
         rep = await asyncio.to_thread(go)
         log.info("%d of %d steps on pointed places in %.0f ms after speech", len(rep.done), len(lines), (time.perf_counter() - self.t_end) * 1000)
         if rep.declined:
-            self._reply_locally(self.line("declined"))
+            if not self.stopping:
+                self._reply_locally(self.line("declined"))
         elif rep.problem and not rep.stopped:
             ask.view = None
             ask.hint = f"already done directly: {'; '.join(rep.done) or 'nothing'}. Then: {rep.problem}"
@@ -1259,7 +1260,8 @@ class Host:
         except (Stopped, Takeover):
             pass
         except Declined:
-            self._reply_locally(self.line("declined"))
+            if not self.stopping:
+                self._reply_locally(self.line("declined"))
         except (BadStep, InputBlocked, ValueError, OSError) as e:
             log.info("clicking by name did not work: %s", e)
             ask.view, ask.hint = None, f"a direct click on {el.name!r} did not work: {e}"
@@ -1337,8 +1339,13 @@ class Host:
         spoke = ignored = False
         silent = not ask.sure  # until it turns out to be for her, nothing on the screen moves
 
+        def over() -> bool:
+            return self.stopping or self.brain.turn_id != turn
+
         def speak(piece: str) -> None:
             nonlocal spoke
+            if over():
+                return
             self.current = None
             if ask.kind == "follow":
                 return
@@ -1347,6 +1354,8 @@ class Host:
             if self.store.settings.speak_mode != "silent":
                 spoke = True
                 self.voice.feed(piece)
+                if over():  # stopped from another thread just before the voice got this
+                    self.voice.interrupt()
 
         def mine() -> None:
             nonlocal silent
@@ -1366,7 +1375,7 @@ class Host:
             self.ui.state.emit("acting")
 
         def steps(seen: View | None) -> Live:
-            return Live(self.actor, allow, seen, speak, on_act, lambda: self.stopping or self.brain.turn_id != turn,
+            return Live(self.actor, allow, seen, speak, on_act, over,
                         lambda: "you are watching the user. Touch nothing until they have finished; then call demo stop." if self.recorder.on else "",
                         lambda: self.current is ask and self.ears.on and self.ears.hearing_more,
                         coord_space=coord_space)
@@ -1399,7 +1408,7 @@ class Host:
             if live.spoken.strip():
                 said.append(live.spoken.strip())
                 self.voice.flush()
-            if live.declined:
+            if live.declined and not over():  # a stop answers a question with no, and wants no words about it
                 self._reply_locally(self.line("declined"))
             self.live = steps(more.view if more else live.view)
             if more is None:
@@ -1445,7 +1454,7 @@ class Host:
             self.replied_at = before[2] if ignored or ask.kind == "follow" else time.perf_counter()
             self.live = None
             self.ui.note.emit("nghe câu chuyện" if self.following else "")
-            unheard, self.current = self.current is not None and (self.stopping or self.brain.turn_id != turn), None
+            unheard, self.current = self.current is not None and over(), None
         if unheard:  # as if it had not been asked yet
             self.last_said, self.last_reply, self.replied_at = before
         if self.voice.first_audio_at and ask.end:

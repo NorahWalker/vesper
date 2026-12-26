@@ -14,7 +14,7 @@ import os
 import re
 import time
 from collections import deque
-from typing import TYPE_CHECKING, Awaitable, Callable
+from typing import TYPE_CHECKING, Awaitable, Callable, Coroutine
 
 from . import accounts, first_model, prompt, providers
 from .providers._http import aclose_all, warm
@@ -142,6 +142,7 @@ class Brain:
             await warm(getattr(self.provider, "base_url", ""))
 
     async def reconfigure(self) -> None:
+        await self.interrupt()  # the request that has the lock may be waiting for a silent provider
         async with self.lock:
             self.turn_id += 1
             if self._cancel_event:
@@ -183,6 +184,7 @@ class Brain:
         async with self.lock:
             self.busy, self.escalate, self.acted = True, False, False
             self._after = after
+            self._cancel_event = asyncio.Event()
             my = self.turn_id
             try:
                 if begin() is False:
@@ -195,14 +197,34 @@ class Brain:
                         log.warning("turn failed (attempt %d): %s", attempt, e)
                         if after:
                             await after(False)
+                        if my != self.turn_id:
+                            return ""  # stopped anyway
                         delay = blip_delay(e)
-                        if attempt == 2 or self.acted or my != self.turn_id or delay is None:
+                        if attempt == 2 or self.acted or delay is None:
                             raise RuntimeError(str(e)) from e
-                        await asyncio.sleep(delay)
+                        if not await self._unless_stopped(asyncio.sleep(delay)):
+                            return ""
                 return ""
             finally:
                 self.busy = self.hard = False
                 self._cancel_event = None
+
+    async def _unless_stopped(self, work: Coroutine) -> bool:
+        """Wait for `work`, or drop it the moment the user says stop. Whether it came to its end; its errors are raised."""
+        job, stop = asyncio.ensure_future(work), asyncio.ensure_future(self._cancel_event.wait())
+        try:
+            await asyncio.wait({job, stop}, return_when=asyncio.FIRST_COMPLETED)
+            if job.done():
+                job.result()
+                return True
+        finally:
+            stop.cancel()
+            if not job.done():
+                job.cancel()
+                await asyncio.wait({job})  # it closes its connection first
+                if not job.cancelled():
+                    job.exception()  # nobody wants to know any more
+        return False
 
     def _never_began(self, said: str) -> None:
         """The user stopped or corrected this before anything came of it. What they say next may be about it."""
@@ -233,6 +255,9 @@ class Brain:
                 break
             self._messages = self._messages[2:]
         reply, round_msgs = await self._rounds(my, provider, text, pictures, on_text)
+        if my != self.turn_id and not reply.strip():
+            self._never_began(said)
+            return ""
         if re.match(r">\s*not for me\b", reply.strip(), re.I):
             self.recent.append((f"{OVERHEARD} {said[:300]}", "(not for you)"))
         else:
@@ -280,24 +305,29 @@ class Brain:
         gap: bool = False,
     ) -> str:
         started = time.perf_counter()
-        self._cancel_event = asyncio.Event()
         guard = StreamGuard()
         msgs = [Message("system", self._instructions()), *self._messages, *round_msgs]
         frames = [ImageFrame(p) for p in pictures]
         out = ""
         self.cut_off = False
-        async for chunk in provider.stream(msgs, images=frames, max_tokens=900):
-            if my != self.turn_id or self._cancel_event.is_set():
-                self.cut_off = True
-                break
-            clean = guard.feed(chunk)
-            if guard.diverged:
-                self.cut_off = True
-                break
-            if clean:
-                piece = ("\n" if gap and not out else "") + clean
-                out += piece
-                on_text(piece)
+
+        async def read() -> None:
+            nonlocal out
+            async for chunk in provider.stream(msgs, images=frames, max_tokens=900):
+                if my != self.turn_id:
+                    self.cut_off = True
+                    break
+                clean = guard.feed(chunk)
+                if guard.diverged:
+                    self.cut_off = True
+                    break
+                if clean:
+                    piece = ("\n" if gap and not out else "") + clean
+                    out += piece
+                    on_text(piece)
+
+        if not await self._unless_stopped(read()):
+            self.cut_off = True
         self.cut_off = self.cut_off or bool(provider.timing.truncated)
         if provider.timing.input_tokens:
             self.tokens = max(self.tokens, int(provider.timing.input_tokens))

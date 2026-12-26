@@ -303,8 +303,12 @@ class ChatGPTProvider:
             _LIVE[proc.pid] = proc
         c = CodexClient(proc)
         c.start()
-        await c.request("initialize", {"clientInfo": {"name": "vesper", "version": "1.0"}}, timeout=20)
-        await c.send({"jsonrpc": "2.0", "method": "initialized", "params": {}})
+        try:
+            await c.request("initialize", {"clientInfo": {"name": "vesper", "version": "1.0"}}, timeout=20)
+            await c.send({"jsonrpc": "2.0", "method": "initialized", "params": {}})
+        except BaseException:  # stopped by the user, too: nobody else knows this program
+            await c.close()
+            raise
         _CLIENTS[key] = c
         return c
 
