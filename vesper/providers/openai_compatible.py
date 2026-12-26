@@ -10,6 +10,8 @@ from .base import ImageFrame, Message, ProviderError, StreamTiming, model_space
 
 log = logging.getLogger(__name__)
 REASONING_HEADROOM = 2048
+# The ways servers say that the model came to its end. After any other finish_reason the last line may be only half there.
+WHOLE = {"stop", "stop_sequence", "eos", "eos_token", "end_turn", "tool_calls", "function_call"}
 MANDATORY_REASONING = {"effort": "low", "exclude": True}
 
 
@@ -85,6 +87,7 @@ class OpenAICompatibleProvider:
             timing=self.timing,
             base_url=self.base_url,
             model_spec=self.name,
+            finished=lambda e: any(c.get("finish_reason") for c in e.get("choices") or ()),
             secrets=secrets,
         ):
             if "error" in ev:
@@ -94,7 +97,8 @@ class OpenAICompatibleProvider:
                 self.timing.input_tokens = usage.get("prompt_tokens")
                 self.timing.output_tokens = usage.get("completion_tokens")
             for choice in ev.get("choices") or ():
-                if choice.get("finish_reason") == "length":
+                why = choice.get("finish_reason")
+                if why and str(why).lower() not in WHOLE:
                     self.timing.truncated = True
                 delta = choice.get("delta") or {}
                 text = delta.get("content")

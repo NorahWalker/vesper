@@ -134,16 +134,20 @@ class GeminiProvider:
             timing=self.timing,
             base_url=self.base_url,
             model_spec=self.name,
+            finished=lambda e: any(c.get("finishReason") for c in e.get("candidates") or ()),
             secrets=secrets,
         ):
             if "error" in ev:
                 raise ProviderError(f"Gemini error: {stream_error_text(ev['error'], secrets)}", secrets=secrets)
+            if why := (ev.get("promptFeedback") or {}).get("blockReason"):  # there will be no reply
+                raise ProviderError(f"Gemini error: the request was blocked ({why})", secrets=secrets)
             usage = ev.get("usageMetadata")
             if isinstance(usage, dict):
                 self.timing.input_tokens = usage.get("promptTokenCount")
                 self.timing.output_tokens = usage.get("candidatesTokenCount")
             for cand in ev.get("candidates") or ():
-                if cand.get("finishReason") == "MAX_TOKENS":
+                why = cand.get("finishReason")
+                if why and why != "STOP":  # after any other reason the last line may be only half there
                     self.timing.truncated = True
                 parts = (cand.get("content") or {}).get("parts") or ()
                 for part in parts:

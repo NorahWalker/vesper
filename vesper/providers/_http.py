@@ -19,6 +19,7 @@ KEEPALIVE_S = 120.0
 LIMITS = httpx.Limits(keepalive_expiry=KEEPALIVE_S)
 WARM_TIMEOUT = httpx.Timeout(5.0)
 USER_AGENT = "vesper/freefall-win"
+ENDED_EARLY = "the reply ended early"
 
 _clients: dict[str, tuple[asyncio.AbstractEventLoop, httpx.AsyncClient]] = {}
 
@@ -123,9 +124,15 @@ async def sse_json(
     base_url: str,
     model_spec: str,
     last: Callable[[dict[str, Any]], bool] | None = None,
+    finished: Callable[[dict[str, Any]], bool] | None = None,
     secrets: tuple[str, ...] = (),
 ) -> AsyncIterator[dict[str, Any]]:
-    """POST JSON and yield parsed SSE data events immediately as lines arrive."""
+    """POST JSON and yield parsed SSE data events immediately as lines arrive.
+
+    `last`: nothing is read after this event. `finished`: the reply is whole with this event, though more may follow.
+    A body that ends without one of these or [DONE] was cut off on its way, however properly the connection was closed.
+    """
+    whole = False
     async with network_errors(secrets), client(base_url).stream("POST", url, headers=headers, json=payload) as resp:
         if resp.status_code >= 400:
             body = await resp.aread()
@@ -152,8 +159,11 @@ async def sse_json(
             except ValueError:
                 continue
             if isinstance(ev, dict):
+                whole = whole or bool(finished and finished(ev))
                 yield ev
                 if last and last(ev):
                     timing.mark_done()
                     return
+        if not whole:
+            raise httpx.RemoteProtocolError(ENDED_EARLY)
     timing.mark_done()

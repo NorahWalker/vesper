@@ -405,8 +405,9 @@ class ChatGPTProvider:
                 elif method == "turn/completed":
                     finished = True
                     t = params.get("turn") or {}
-                    if t.get("status") == "failed":
-                        raise ProviderError(f"Codex turn failed: {(t.get('error') or {}).get('message', 'unknown')}")
+                    status = t.get("status") or "completed"
+                    if status != "completed":  # what it was writing may be only half there
+                        raise ProviderError(f"Codex turn {status}: {(t.get('error') or {}).get('message', 'unknown')}")
                     break
             if not sent_lines and "".join(text_parts).strip():
                 self.timing.mark_token()

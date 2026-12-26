@@ -11,6 +11,7 @@ from .base import ImageFrame, Message, ProviderError, StreamTiming
 API_VERSION = "2023-06-01"
 THINKING_HEADROOM = 2048
 MAX_OUTPUT_CAP = 128000
+WHOLE = {"end_turn", "stop_sequence", "tool_use"}  # after any other stop_reason the last line may be only half there
 CLAUDE_GENERATION = re.compile(r"claude-(?:[a-z]+-)?(\d+)")
 
 
@@ -99,7 +100,8 @@ class AnthropicProvider:
                 self.timing.input_tokens = usage.get("input_tokens")
             elif kind == "message_delta":
                 self.timing.output_tokens = (ev.get("usage") or {}).get("output_tokens")
-                if (ev.get("delta") or {}).get("stop_reason") == "max_tokens":
+                why = (ev.get("delta") or {}).get("stop_reason")
+                if why and why not in WHOLE:
                     self.timing.truncated = True
             elif kind == "error":
                 err_type = (ev.get("error") or {}).get("type", "unknown")

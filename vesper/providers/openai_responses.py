@@ -7,7 +7,7 @@ from typing import AsyncIterator, Sequence
 
 import httpx
 
-from ._http import client, network_errors, safe_error_text
+from ._http import ENDED_EARLY, client, network_errors, safe_error_text
 from .base import ImageFrame, Message, ProviderError, StreamTiming, parse_retry_after
 
 
@@ -98,10 +98,12 @@ class OpenAIResponses:
                     if isinstance(usage, dict):
                         self.timing.input_tokens = usage.get("input_tokens")
                         self.timing.output_tokens = usage.get("output_tokens")
+                    if done.get("status") == "incomplete":  # some gateways put the token limit this way
+                        self.timing.truncated = True
                     self.timing.mark_done()
                     return
                 elif kind in ("error", "response.failed", "response.incomplete", "response.refusal.done"):
                     err = event.get("error") or (event.get("response") or {}).get("error") or {}
                     msg = err.get("message") if isinstance(err, dict) else str(err or kind)
                     raise ProviderError(f"OpenAI Responses error ({kind}): {msg}", secrets=secrets)
-        self.timing.mark_done()
+            raise httpx.RemoteProtocolError(ENDED_EARLY)
