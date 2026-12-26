@@ -142,6 +142,17 @@ _LEAD = re.compile(r"^(?:please|can you|could you|would you|will you|okay|ok|now
                    r"(?:toi|minh|em|anh|tui) (?:muon|can)(?: (?:em|ban|vesper))?)\s+")
 
 
+# Without accents "dừng" (stop) looks like right, don't, use, edit, contain, bump into, usage, and the name Dũng.
+_NOT_STOP = {"đúng", "đừng", "dùng", "dựng", "đựng", "đụng", "dụng", "dũng"}
+
+
+def _other_dung(text: str) -> bool:
+    """The first "dung" in these words has the accents of another word than "dừng". Written in a way not known here, it still means stop."""
+    words = re.findall(r"\w+", unicodedata.normalize("NFC", text).lower())
+    i = next((i for i, w in enumerate(words) if fold(w) == "dung"), None)
+    return i is not None and words[i] in _NOT_STOP and words[max(0, i - 1):i + 1] != ["thôi", "đừng"]
+
+
 # Watching the user and repeating what they did.
 _ME = r"(?:toi|minh|em|anh|tui|tao|to|chi|ban)"
 _COUNT = r"(?P<n>\d{1,4}|" + "|".join(_NUM) + r")"
@@ -450,7 +461,8 @@ def dictate(text: str) -> bool:
 
 def dictated(text: str) -> bool:
     """The user has finished dictating."""
-    return _DICTATED.fullmatch(normalize(text)) is not None
+    dont = re.search(r"\bđừng \w", unicodedata.normalize("NFC", text).lower())  # "đừng gõ nữa"; a bare "đừng" is a word to type
+    return _DICTATED.fullmatch(normalize(text)) is not None and (dont is not None or not _other_dung(text))
 
 
 def shows(text: str) -> bool:
@@ -478,7 +490,7 @@ def match(text: str, exe: str = "", app_match=None) -> Instant | None:
         return None
     rules = _COMPILED + (_COMPILED_BROWSER if exe.lower() in BROWSERS else [])
     for rx, action, args, lang in rules:
-        if rx.fullmatch(t):
+        if rx.fullmatch(t) and not (action == "stop" and _other_dung(text)):
             return Instant(action, dict(args), lang)
     for rx, lang, down in ((_SCROLL_VI, "vi", "xuong"), (_SCROLL_EN, "en", "down")):
         m = rx.fullmatch(t)
@@ -534,7 +546,7 @@ def early_prefix(text: str, app_match=None, name: str = "Vesper") -> Instant | N
         t = cut
     if not t:
         return None
-    if _EARLY_STOP.match(t):
+    if (m := _EARLY_STOP.match(t)) and not (m[0].startswith("dung") and _other_dung(stripped)):
         return Instant("stop", {}, "en")
     if app_match and (m := _EARLY_OPEN.match(t)):
         words = m["rest"].split()
