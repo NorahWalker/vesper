@@ -221,6 +221,14 @@ class Live:
             self.run.moved_on = True
         return problem
 
+    def drop(self) -> None:
+        """The reply ended in an error: nothing of it that is still waiting is done or said, and nothing stays held."""
+        self.run.report.problem = self.run.report.problem or "the reply broke off"
+        if self.worker:
+            self.q.put(("end", None))
+            self.worker.join()
+        self.run.end()
+
     def finish(self, complete: bool = True) -> Again | None:
         """The reply is over: wait for its steps. Returns what the mind must see before the job is done, if anything.
         `complete`: False when it was cut off; half a step, such as "click #1" of "click #12", must not be done."""

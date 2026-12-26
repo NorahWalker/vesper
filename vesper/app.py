@@ -1451,6 +1451,9 @@ class Host:
             self.problem(friendly(str(e)) + (f" I dropped the {lost} you had waiting, so say them again later." if lost else ""))
             return False
         finally:
+            if self.live.began:  # `after` has not dealt with it: an error that nobody expected
+                await asyncio.to_thread(self.live.drop)
+                self.voice.flush()
             self.replied_at = before[2] if ignored or ask.kind == "follow" else time.perf_counter()
             self.live = None
             self.ui.note.emit("nghe câu chuyện" if self.following else "")

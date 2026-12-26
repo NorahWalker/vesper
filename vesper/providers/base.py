@@ -114,6 +114,7 @@ def blip_delay(exc: BaseException) -> float | None:
         if retry_after is not None:
             return min(retry_after, BLIP_MAX_WAIT_S)
         return BLIP_WAIT_S
-    if isinstance(exc, (httpx.TimeoutException, httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError)):
+    cause = exc.__cause__ if isinstance(exc, ProviderError) else exc
+    if isinstance(cause, (httpx.TimeoutException, httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError)):
         return BLIP_WAIT_S
     return None

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import json
+from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Callable
 
 import httpx
@@ -104,6 +105,15 @@ def safe_error_text(body: bytes, limit: int = 400, secrets: tuple[str, ...] = ()
     return scrub(text, secrets)[:limit]
 
 
+@asynccontextmanager
+async def network_errors(secrets: tuple[str, ...] = ()) -> AsyncIterator[None]:
+    """A connection that fails is a ProviderError like every other failure, so that it is tried again and told in plain words."""
+    try:
+        yield
+    except httpx.HTTPError as e:
+        raise ProviderError(f"network error: {type(e).__name__}: {e}", secrets=secrets) from e
+
+
 async def sse_json(
     url: str,
     *,
@@ -116,7 +126,7 @@ async def sse_json(
     secrets: tuple[str, ...] = (),
 ) -> AsyncIterator[dict[str, Any]]:
     """POST JSON and yield parsed SSE data events immediately as lines arrive."""
-    async with client(base_url).stream("POST", url, headers=headers, json=payload) as resp:
+    async with network_errors(secrets), client(base_url).stream("POST", url, headers=headers, json=payload) as resp:
         if resp.status_code >= 400:
             body = await resp.aread()
             ra = parse_retry_after(resp.headers.get("retry-after"))

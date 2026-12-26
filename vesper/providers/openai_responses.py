@@ -7,7 +7,7 @@ from typing import AsyncIterator, Sequence
 
 import httpx
 
-from ._http import client, safe_error_text
+from ._http import client, network_errors, safe_error_text
 from .base import ImageFrame, Message, ProviderError, StreamTiming, parse_retry_after
 
 
@@ -57,7 +57,7 @@ class OpenAIResponses:
         secrets = (self._key,)
         c = client(self.base_url)
         host = httpx.URL(self.base_url).host or "api.openai.com"
-        async with c.stream(
+        async with network_errors(secrets), c.stream(
             "POST",
             f"{self.base_url}/responses",
             headers={"Authorization": f"Bearer {self._key}", "content-type": "application/json"},
