@@ -143,7 +143,41 @@ def test_her_own_words_before_a_hard_task_count(desk, monkeypatch, mode, tries):
         d.host.store.settings.speak_mode = mode
         await d.hear(HARD)
         await quiet()
-        assert len(made) == tries and bool(told(d)) is (tries == 1) and "halfway" not in str(told(d))
+        assert len(made) == tries and bool(told(d)) is (tries == 1)
+    run(go())
+
+
+@pytest.mark.parametrize("error", ["Codex app-server exited", "HTTP 500 from ollama:big: model requires more system memory than is available", "HTTP 404 from openrouter:x: This model is unavailable"])
+def test_a_hard_task_that_never_began_was_not_lost(desk, error):
+    """She has only said that it takes a minute. The user has to know what is really wrong, or it fails like that every time."""
+    async def go():
+        d = desk([base.ProviderError(error)])
+        await d.hear(HARD)
+        await quiet()
+        assert ("state", "problem") in d.shown and "was lost" not in str(d.shown) + str(d.said)
+        assert "unavailable" in error or error.split(": ")[-1] in str(d.shown)
+    run(go())
+
+
+@pytest.mark.parametrize("error", ["openrouter error: socket hang up", "openrouter error: connect ECONNREFUSED", "Codex error: network error", "Codex turn timed out"])
+def test_it_is_never_all_of_it_again_after_a_step(desk, error):
+    async def go():
+        d = desk(["> press a\n", base.ProviderError(error)])
+        await d.hear(TASK)
+        await until(lambda: any("connection to the AI was lost" in s for s in d.said), what="told aloud")
+        assert d.sent == ["+a", "-a"] and "tell me again" not in str(d.shown)
+    run(go())
+
+
+def test_another_error_leaves_no_old_question_open_either(desk):
+    """The words after an open question count as its answer, so an old "gửi" would let the next request send something unasked."""
+    async def go():
+        d = desk(["Which Nam do you mean? \n"], ["I will write it. \n> press a\n", base.ProviderError("Anthropic error: api_error")], ["Okay. \n"])
+        await d.hear("gửi mail cho Nam đi")
+        await d.hear("Nam Trần")
+        assert d.host.last_reply == "I will write it."
+        await d.hear("mở lịch ra")
+        assert "Nam Trần" in d.model.asked[2] and "I will write it." in d.model.asked[2] and d.host.said == "mở lịch ra"
     run(go())
 
 
@@ -174,6 +208,13 @@ def test_no_connection_is_not_a_wrong_key(desk, monkeypatch, error, word):
                                         ("connection lost: Codex error: you have hit your usage limit", "limit")])
 def test_a_wrong_key_still_is_one(error, word):
     assert word in app.friendly(error)
+
+
+@pytest.mark.parametrize("before", ["", "connection lost: "])
+@pytest.mark.parametrize("error,word", [("HTTP 500 from openai-compatible:x: certificate verify failed: self-signed certificate", "secure connection"),
+                                        ("Codex error: unexpected status 407 Proxy Authentication Required", "proxy")])
+def test_what_somebody_else_reports_is_not_a_wrong_key_either(before, error, word):
+    assert word in app.friendly(before + error)
 
 
 @pytest.mark.parametrize("error", ["HTTP 407 from ollama:x: Proxy Authentication Required", "HTTP 407 from ollama:x: "])

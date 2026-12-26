@@ -1514,10 +1514,10 @@ class Host:
             lost = sum(a.kind == "say" for a in self.todo)
             self.todo.clear()  # they would fail the same way
             self.ui.waiting.emit(0)
-            if str(e).startswith("connection lost"):
-                self.last_reply = " ".join(said)
-                if self.store.settings.speak_mode != "silent":
-                    self.voice.say(friendly(str(e)))  # she fell silent in the middle of it, and the user may not be looking
+            if self.brain.acted:
+                self.last_reply = " ".join(said)  # a question from before that has been answered
+            if str(e).startswith("connection lost") and self.store.settings.speak_mode != "silent":
+                self.voice.say(friendly(str(e)))  # she fell silent in the middle of it, and the user may not be looking
             self.problem(friendly(str(e)) + (f" I dropped the {lost} you had waiting, so say them again later." if lost else ""))
             return False
         finally:
@@ -1597,11 +1597,13 @@ def friendly(error: str) -> str:
     away = "I can't reach the AI provider. Check the internet (or local Ollama server) and tell me again."
     if lost := error.startswith("connection lost"):  # something of the answer has been said or done: not all of it again
         away = "The connection to the AI was lost, so I stopped there. Tell me what is still missing."
-    if low.startswith(("network error", "http 407")):  # before the words below, which such an error may contain: "self-signed", "407 proxy authentication"
-        if "certificate" in low or "ssl" in low:
-            return "I can't get a secure connection to the AI provider. An antivirus, a company network or a wrong clock on this PC may be in the way."
-        if "proxy" in low or low.startswith("http 407"):
-            return "The proxy doesn't let me through to the AI provider. Check its address and login in Windows."
+    # Before the words below, which such an error may contain: "self-signed", "407 proxy authentication".
+    network = low.startswith(("network error", "http 407"))
+    if "certificate" in low or network and "ssl" in low:
+        return "I can't get a secure connection to the AI provider. An antivirus, a company network or a wrong clock on this PC may be in the way."
+    if "proxy authentication" in low or network and ("proxy" in low or low.startswith("http 407")):
+        return "The proxy doesn't let me through to the AI provider. Check its address and login in Windows."
+    if network:
         return away
     if any(w in low for w in ("quota", "exhausted", "limit", "429")):
         return "I've hit the AI rate or quota limit, so I can't think for a while. Quick things like scrolling, opening apps and volume still work."
