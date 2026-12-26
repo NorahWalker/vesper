@@ -519,7 +519,7 @@ class Host:
     def _halts(self, *heard: str, over: bool = True) -> bool:
         """Vesper has something to stop, and one of these says so. `heard`: the same words as each recogniser wrote them.
         `over`: the sentence is; before that a "thôi" may still become "thôi được, làm tiếp đi"."""
-        if (self.recorder.on or self.dictating) and not self.occupied:  # the user's own recording, and words to type
+        if self.dictating and not self.occupied:  # words to type
             return False
         busy = self.occupied or self.todo or self.voice.busy or any(j.get("acts") and j["status"] == "running" for j in list(self.jobs.items.values()))
         name = self.store.settings.assistant_name
@@ -573,7 +573,7 @@ class Host:
         if self._halts(h.text, h.other, *h.each):  # before anything else: also when it is not for her, or not said by name
             halted = True
             self.stop_all()
-        if halted and (len(h.text.split()) <= 2 or any(instant.only_halts(t, s.assistant_name) for t in (h.text, *h.each))):
+        if halted and not self.recorder.on and (len(h.text.split()) <= 2 or any(instant.only_halts(t, s.assistant_name) for t in (h.text, *h.each))):
             log.info("stopped, and nothing else was said")
             self._early_done.clear()
             self._early_keys.clear()
@@ -653,7 +653,7 @@ class Host:
         self.voice.player.quieter = False
         named, rest = instant.strip_name(text, s.assistant_name)
         cmd = instant.match(rest)
-        if cmd and cmd.action == "stop":
+        if cmd and cmd.action == "stop" or self.recorder.on and instant.only_halts(text, s.assistant_name):
             self.ui.heard.emit(text)
             if self.recorder.on:
                 await asyncio.to_thread(self.demo_stop)

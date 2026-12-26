@@ -67,6 +67,20 @@ def test_what_was_done_is_not_done_again(desk, monkeypatch):
     run(go())
 
 
+def test_it_is_not_told_aloud_after_a_stop(desk):
+    async def go():
+        d = desk()
+
+        async def ask(*a, **k):
+            d.host.stop_all()  # at the same moment
+            raise RuntimeError("connection lost: gone")
+        d.host.brain.ask = ask
+        await d.hear(TASK)
+        await quiet()
+        assert d.said == []
+    run(go())
+
+
 def test_half_a_step_is_nothing_yet(desk, monkeypatch):
     async def go():
         made = pretend_internet(monkeypatch, Wire(CLAUDE % "> press", LOST), Wire(CLAUDE % "> press a\\n", END))

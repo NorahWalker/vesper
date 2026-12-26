@@ -74,6 +74,23 @@ def test_they_do_begin_without_a_stop(ready):
     run(go())
 
 
+def stop_when_found(h) -> None:
+    """The stop comes after the last look for one, on whichever way the game goes on from there. The queue would forget it."""
+    once = []
+
+    class Queue(type(h.todo)):
+        def appendleft(self, ask):
+            once.append(h.stop_all())
+            super().appendleft(ask)
+    h.todo, game = Queue(), h._game
+
+    async def stopped(spec):
+        if not once:
+            once.append(h.stop_all())
+        return await game(spec)
+    h._game = stopped
+
+
 @pytest.mark.parametrize("when", ["while its window comes to the front", "right after that"])
 def test_a_game_that_was_being_prepared_does_not_begin(ready, monkeypatch, when):
     async def go():
@@ -87,17 +104,8 @@ def test_a_game_that_was_being_prepared_does_not_begin(ready, monkeypatch, when)
             played.append(1)
             return real(*a, **k)
         h.gamer.play = play
-        if when == "right after that":  # the queue is where a stop could still be forgotten
-            class Queue(type(h.todo)):
-                def appendleft(self, ask):
-                    h.stop_all()
-                    super().appendleft(ask)
-            h.todo, game = Queue(), h._game
-
-            async def stopped(spec):
-                h.stop_all()
-                return await game(spec)
-            h._game = stopped
+        if when == "right after that":
+            stop_when_found(h)
         task = d.hear("chơi 2048 đi")
         await until(inside.is_set)
         if when != "right after that":
@@ -109,7 +117,33 @@ def test_a_game_that_was_being_prepared_does_not_begin(ready, monkeypatch, when)
     run(go())
 
 
-@pytest.mark.parametrize("when", ["before", "while"])
+@pytest.mark.parametrize("when", ["while it is looked at", "right after that"])
+def test_a_game_in_the_front_window_that_was_being_prepared_does_not_begin(ready, monkeypatch, when):
+    async def go():
+        d = ready(at_begin=False)
+        h, inside, may, began = d.host, threading.Event(), threading.Event(), []
+
+        def area(*a):
+            inside.set()
+            assert may.wait(5)
+            return 0, 0, 400, 400
+        monkeypatch.setattr(app, "area", area)
+        real = h.gamer._sequence
+        h.gamer._sequence = lambda spec: began.append(1) or real(spec)
+        if when == "right after that":
+            stop_when_found(h)
+        task = d.hear("chơi sequence memory")
+        await until(inside.is_set)
+        if when != "right after that":
+            await d.stop()
+        may.set()
+        await task
+        await quiet()
+        assert began == [] and "looked at the game" not in d.did and not h.todo
+    run(go())
+
+
+@pytest.mark.parametrize("when", ["while its window is looked for", "the same, and it has none", "while it opens"])
 def test_a_project_that_was_stopped_is_not_opened_or_announced(ready, monkeypatch, when):
     async def go():
         d = ready(at_begin=False)
@@ -120,14 +154,15 @@ def test_a_project_that_was_stopped_is_not_opened_or_announced(ready, monkeypatc
             assert may.wait(5)
             return answer
         h.places.find = lambda *a: (N(name="Demo", path="D:\\Demo.prproj", at=1.0), [])
-        h.actor._open = lambda what: opened.append(what) or (wait(None) if when == "while" else None)
-        if when == "before":
-            monkeypatch.setattr(windows, "list_windows", lambda *a: wait([]))
+        h.actor._open = lambda what: opened.append(what) or (wait(None) if when == "while it opens" else None)
+        if when != "while it opens":
+            its = [] if "none" in when else [N(title="Demo.prproj - Premiere", hwnd=9)]
+            monkeypatch.setattr(windows, "list_windows", lambda *a: wait(its))
         task = d.hear("mở project Demo")
         await until(inside.is_set)
         await d.stop()
         may.set()
         await task
         await quiet()
-        assert opened == ([] if when == "before" else ["D:\\Demo.prproj"]) and d.said == []
+        assert opened == ([] if when != "while it opens" else ["D:\\Demo.prproj"]) and d.said == [] and "focus" not in d.did
     run(go())

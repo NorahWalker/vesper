@@ -2,6 +2,7 @@
 "dừng" (stop) or "đừng" (don't) stops everything, whichever of the two recognisers heard it. "Đúng" (right) and "dùng" (use) do not."""
 
 import asyncio
+import threading
 import time
 
 import pytest
@@ -15,7 +16,8 @@ WAITING = "xoá file báo cáo"
 STOPS = ["Dừng lại.", "Đừng gửi.", "Đừng xoá file đó.", "Làm ơn đừng gửi.", "Ok đừng gửi nữa.", "Rồi, đừng gửi.", "Em ơi đừng gửi.", "Chị đừng gửi nhé.", "Thôi đừng gửi.",
          "Vesper ơi, làm ơn đừng gửi.", "Đúng rồi, dừng lại!", "đúng rồi dừng lại", "Đúng rồi đừng gửi", "Đừng, dừng lại!", "Ừ, dừng lại đi.", "Không, đừng!", "DỪNG LẠI", "Khoan đã, đừng bấm.",
          "Gửi cho Nam, à đừng gửi.", "cái này sai rồi dừng lại ngay", "file này không phải dừng lại đi"]
-OTHERS = ["Đúng.", "Đúng rồi.", "Dùng.", "Dùng lại.", "Dùng Chrome mở trang này.", "Đúng rồi, gửi đi.", "Dựng video này cho tôi.", "Dũng ơi qua đây.", "bấm cái nút dừng"]
+OTHERS = ["Đúng.", "Đúng rồi.", "Dùng.", "Dùng lại.", "Dùng Chrome mở trang này.", "Đúng rồi, gửi đi.", "Dựng video này cho tôi.", "Dũng ơi qua đây.", "bấm cái nút dừng",
+          "Thôi, cứ làm tiếp đi."]  # its first word alone would be a stop
 
 
 async def at_work(desk):
@@ -86,6 +88,58 @@ def test_what_else_was_said_is_passed_on_once(desk):
         await d.say("Làm ơn đừng gửi cho Nam, gửi cho Lan.")
         await until(lambda: task.done() and d.idle, 1, "free again")
         assert len(d.model.asked) == 2 and "Làm ơn đừng gửi cho Nam, gửi cho Lan." in asked(d)[1]
+        assert "Not sure" not in asked(d)[1]  # whoever says that means her
+    run(go())
+
+
+def test_it_is_not_joined_to_what_it_stopped(desk):
+    """Said within seconds of the request, while that is still waiting for its turn with the model."""
+    async def go():
+        d = desk(["Okay. \n"])
+        async with d.host.brain.lock:
+            task = d.hear(TASK)
+            await until(lambda: d.host.current is not None)
+            await d.say("Làm ơn đừng gửi cho Nam, mở lịch ra.")
+            assert d.model.asked == []
+        await task
+        await until(lambda: d.said)
+        assert len(d.model.asked) == 1 and "mở lịch ra" in asked(d)[0] and TASK not in asked(d)[0]
+    run(go())
+
+
+def test_nothing_is_opened_early_after_a_stop(desk):
+    async def go():
+        d, task = await at_work(desk)
+        opened = []
+        d.host.apps.match = lambda name: "Google Chrome" if "chrome" in name else None
+        d.host._open_early = opened.append
+        d.host._on_partial("mở chrome lên rồi đừng")
+        await until(lambda: task.done() and d.idle, 1, "free again")
+        d.host._on_partial("mở chrome lên rồi đừng làm gì")
+        await quiet()
+        assert opened == [] and d.model.let_go == 1
+    run(go())
+
+
+@pytest.mark.parametrize("said", ["Dừng lại.", "Đúng rồi, dừng lại!"])
+@pytest.mark.parametrize("busy", [False, True])
+def test_a_stop_ends_the_recording_too(desk, busy, said):
+    """While the user shows something, "dừng lại" means that they are done with it, whatever she is doing."""
+    async def go():
+        d, ended = desk([SILENCE]), []
+        h = d.host
+        h.recorder.on = True
+        h.demo_stop = lambda *a: ended.append(1)
+        if busy:
+            task = d.hear(TASK)
+            await until(lambda: d.model.asked)
+        else:
+            h.voice.player.playing = True
+        await d.say(said)
+        await until(lambda: ended)
+        if busy:
+            await until(lambda: task.done() and d.idle, 1, "free again")
+        h.recorder.on = False
     run(go())
 
 
@@ -152,11 +206,26 @@ def test_none_of_them_approves_a_question(desk, main, second):
     run(go())
 
 
-def test_a_stop_needs_no_name(desk):
+def test_no_stays_no(desk):
+    """The question may still be open for a moment when the words of the first recogniser are looked at."""
+    async def go():
+        d, _ = await at_work(desk)
+        d.host._confirm = threading.Event()  # nobody takes the answer away
+        await d.say("Được rồi nhé.", "đừng xoá nhé")
+        await quiet()
+        assert d.host._confirm.is_set() and d.host._answer is False
+        d.host.stop_all()
+    run(go())
+
+
+@pytest.mark.parametrize("early", [True, False])
+def test_a_stop_needs_no_name(desk, early):
     """"Only when called by name" is about answering. The rest of such a sentence is still not for her."""
     async def go():
         d, task = await at_work(desk)
         d.host.store.settings.need_name = True
+        if not early:  # nothing was recognised before the sentence was over
+            d.host.ears.on_partial = lambda *a: None
         await d.say("Làm ơn đừng gửi cho Nam.")
         await until(lambda: task.done() and d.idle, 1, "free again")
         await quiet()
@@ -174,10 +243,12 @@ def test_an_early_stop_survives_an_empty_final_text(desk):
     run(go())
 
 
-def test_words_that_are_dictated_are_typed(desk):
+@pytest.mark.parametrize("speaking", [False, True])
+def test_words_that_are_dictated_are_typed(desk, speaking):
+    """Also while she still says that she is ready."""
     async def go():
         d = desk()
-        d.host.dictating = True
+        d.host.dictating, d.host.voice.player.playing = True, speaking
         await d.say("Đừng lo em nhé.")
         await until(lambda: d.sent[-1:] == ["-text  "] and "-text ." in d.sent)
         assert d.host.dictating and "".join(s[-1] for s in d.sent if s.startswith("+text")) == "Đừng lo em nhé. "
