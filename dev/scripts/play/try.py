@@ -1,6 +1,6 @@
 import os,sys; sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); from _here import HERE,OUT
 import sys,time,threading; import arcade as A
-from emma import demo; from emma.games import play as P
+from vesper import demo; from vesper.games import play as P
 class L:
     def __init__(s,*a): pass
     start=stop=lambda s: None

@@ -2,7 +2,7 @@ import os,sys; sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath
 """A test window of its own: pretend games that take real clicks and keys, a text box and a button. Commands on stdin, answers on stdout."""
 import os,sys,json,threading,time
 os.environ["QT_ENABLE_HIGHDPI_SCALING"]="0"
-from emma.win.windows import dpi_aware; dpi_aware()
+from vesper.win.windows import dpi_aware; dpi_aware()
 from PySide6.QtWidgets import *; from PySide6.QtGui import *; from PySide6.QtCore import *
 import arcade as A
 app=QApplication([]); K={Qt.Key_Left:"left",Qt.Key_Right:"right",Qt.Key_Up:"up",Qt.Key_Down:"down"}
@@ -17,7 +17,7 @@ class Board(QWidget):
     mouseDoubleClickEvent=mousePressEvent
     def keyPressEvent(s,e):
         if s.world and e.key() in K: s.world.keys.append(K[e.key()]); s.world.pressed(K[e.key()],time.perf_counter())
-w=QWidget(); w.setWindowTitle("Emma test - 2048"); lay=QVBoxLayout(w); lay.setContentsMargins(0,0,0,0); st=QStackedWidget(); lay.addWidget(st); b=Board(); st.addWidget(b)
+w=QWidget(); w.setWindowTitle("Vesper test - 2048"); lay=QVBoxLayout(w); lay.setContentsMargins(0,0,0,0); st=QStackedWidget(); lay.addWidget(st); b=Board(); st.addWidget(b)
 pg=QWidget(); l=QVBoxLayout(pg); ed=QPlainTextEdit(); ed.setFont(QFont("Segoe UI",14)); btn=QPushButton("Save note"); btn.pressed_n=0; btn.setFixedHeight(44); l.addWidget(ed); l.addWidget(btn); st.addWidget(pg)
 btn.clicked.connect(lambda:setattr(btn,"pressed_n",btn.pressed_n+1))
 def make(k):
@@ -32,8 +32,8 @@ s=Sig()
 def do(c):
     if c=="report": return report()
     if c=="quit": return app.quit()
-    if c=="note": st.setCurrentIndex(1); w.setWindowTitle("Emma test - Note"); ed.setFocus(); return
-    st.setCurrentIndex(0); b.world=make(c); b.clicks=0; b.setFocus(); w.setWindowTitle("Emma test - 2048" if c=="2048" else "Emma test - "+c)
+    if c=="note": st.setCurrentIndex(1); w.setWindowTitle("Vesper test - Note"); ed.setFocus(); return
+    st.setCurrentIndex(0); b.world=make(c); b.clicks=0; b.setFocus(); w.setWindowTitle("Vesper test - 2048" if c=="2048" else "Vesper test - "+c)
 s.cmd.connect(do); threading.Thread(target=lambda:([s.cmd.emit(x.strip()) for x in sys.stdin],s.cmd.emit("quit")),daemon=True).start()
 t=QTimer(); t.setTimerType(Qt.PreciseTimer); t.timeout.connect(b.update); t.start(15); QTimer.singleShot(170000,app.quit)
 do("2048"); w.move(520,190); w.show(); w.raise_(); w.activateWindow(); app.exec()

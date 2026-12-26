@@ -6,24 +6,24 @@ import time
 
 import pytest
 from test_flow import N, host, run
-from emma import acts, addressed, instant
-from emma.ink import BadInk, Ink
-from emma.live import Live
-from emma.voice.ears import Heard
+from vesper import acts, addressed, instant
+from vesper.ink import BadInk, Ink
+from vesper.live import Live
+from vesper.voice.ears import Heard
 
 
-# -- is it for Emma? -----------------------------------------------------
+# -- is it for Vesper? ---------------------------------------------------
 @pytest.mark.parametrize("said,yes", [
-    ("Emma ơi mở nhạc", True), ("Nhìn vào icon này đi emma, có thấy không", True), ("mở cái đó giùm Emma", True), ("Emma, is this right?", True),
-    ("con Emma này hay ghê", False), ("hỏi Emma đi", False), ("is Emma listening", False), ("Emma nó bị lag rồi mày ơi", False), ("I'm using Emma for this", False)])
+    ("Vesper ơi mở nhạc", True), ("Nhìn vào icon này đi vesper, có thấy không", True), ("mở cái đó giùm Vesper", True), ("Vesper, is this right?", True),
+    ("con Vesper này hay ghê", False), ("hỏi Vesper đi", False), ("is Vesper listening", False), ("Vesper nó bị lag rồi mày ơi", False), ("I'm using Vesper for this", False)])
 def test_called_or_talked_about(said, yes):
     assert addressed.calls(said) is yes
 
 
 @pytest.mark.parametrize("said,around,who", [
-    ("mở Premiere lên", {"command": True}, "emma"), ("xuất cái video này ra cho tôi", {}, "emma"), ("mày ơi tối nay đi ăn lẩu không", {}, "other"),
-    ("alo, tao đang edit, tí gọi lại nha", {}, "other"), ("hello guys welcome back to my channel", {}, "other"), ("ừ gửi đi", {"asked": True, "quiet_s": 3}, "emma"),
-    ("tối nay ăn gì ta", {}, "unsure"), ("đưa tao cái điều khiển coi", {}, "unsure"), ("không phải, cái bên cạnh kìa", {"quiet_s": 3}, "emma"),
+    ("mở Premiere lên", {"command": True}, "vesper"), ("xuất cái video này ra cho tôi", {}, "vesper"), ("mày ơi tối nay đi ăn lẩu không", {}, "other"),
+    ("alo, tao đang edit, tí gọi lại nha", {}, "other"), ("hello guys welcome back to my channel", {}, "other"), ("ừ gửi đi", {"asked": True, "quiet_s": 3}, "vesper"),
+    ("tối nay ăn gì ta", {}, "unsure"), ("đưa tao cái điều khiển coi", {}, "unsure"), ("không phải, cái bên cạnh kìa", {"quiet_s": 3}, "vesper"),
     ("mày mở file project hôm qua lên coi", {}, "unsure")])
 def test_who_is_meant(said, around, who):
     assert addressed.judge(said, addressed.calls(said), addressed.Heard(**around))[0] == who
@@ -68,7 +68,7 @@ def test_a_request_goes_before_talk_that_is_being_judged(tmp_path):
         h.brain.talks = False
         first = asyncio.ensure_future(h.handle("nhạc này nghe chill ghê", "vi", sure=False, called=False))
         await asyncio.sleep(0.1)
-        await h.handle("Emma mở file báo cáo tuần này", "vi")
+        await h.handle("Vesper mở file báo cáo tuần này", "vi")
         await asyncio.sleep(0.1)
         h.brain.go.set()
         await first
@@ -178,7 +178,7 @@ def test_called_out_keys(said, keys):
 
 
 def test_keys_are_pressed_without_the_mind_only_in_a_game(tmp_path, monkeypatch):
-    from emma import app
+    from vesper import app
     pressed = []
 
     async def go(title):
@@ -220,7 +220,7 @@ def test_follows_a_conversation_in_silence(tmp_path):
         await asyncio.sleep(1.0)
         assert len(h.brain.asked) == 1 and "khách vào web" in h.brain.asked[0][1] and "bấm nút mua" in h.brain.asked[0][1] and "draw it" in h.brain.asked[0][1]
         assert not [s for s in seen if s[0] == "caption" and s[1].strip()]
-        h.heard(Heard("Emma, mấy giờ rồi", "vi", 2.0, 0.1))
+        h.heard(Heard("Vesper, mấy giờ rồi", "vi", 2.0, 0.1))
         await asyncio.sleep(0.2)
         assert h.brain.asked[1][0] == "mấy giờ rồi" and h.last_reply
         assert h.follow("") and not h.following
@@ -231,7 +231,7 @@ def test_follows_a_conversation_in_silence(tmp_path):
 def watcher(tmp_path):
     from PIL import Image
 
-    from emma import tools
+    from vesper import tools
     h, seen = host(tmp_path)
     did, state = [], {"shade": 40, "true": False}
     h.eyes = N(look=lambda ui=True: N(image=Image.new("L", (1920, 1080), state["shade"])))

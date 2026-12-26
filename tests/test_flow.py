@@ -10,11 +10,11 @@ from types import SimpleNamespace as N
 import numpy as np
 import pytest
 
-from emma.ink import Ink
-from emma import demo, instant
-from emma.config import Settings
-from emma.voice import tts
-from emma.win.inputs import Hands, Stopped, Takeover
+from vesper.ink import Ink
+from vesper import demo, instant
+from vesper.config import Settings
+from vesper.voice import tts
+from vesper.win.inputs import Hands, Stopped, Takeover
 
 
 # -- phrases -------------------------------------------------------------
@@ -73,7 +73,7 @@ class Mind:
 
 
 def host(tmp_path):
-    from emma.app import Host
+    from vesper.app import Host
     h, seen = Host.__new__(Host), []
     h.store = N(settings=Settings(), folder=tmp_path)
     h.ui = type("Ui", (), {"__getattr__": lambda s, name: N(emit=lambda *a: seen.append((name, *a)))})()
@@ -93,6 +93,9 @@ def host(tmp_path):
     h._early_done, h._early_keys = [], set()
     h.view_job, h.view_at = None, 0.0
     h._look_early = lambda: None
+    h.ring = None
+    h.hook = N(user_key_count=0, user_mouse_count=0)
+    h._last_brain_cfg = ()
     h.spawn = lambda c: asyncio.ensure_future(c)
 
     async def view():
@@ -128,7 +131,7 @@ def test_words_in_the_same_breath_belong_together(tmp_path):
         h.brain.talks, h.last_said, h.last_reply, h.replied_at = False, "soạn mail cho Nam", "Shall I send it?", 1.0
         first = asyncio.ensure_future(h.handle("ừ gửi đi", "vi"))
         await asyncio.sleep(0.1)
-        await h.handle("thêm lời chào ở cuối nữa", "vi")  # Emma has not said or done anything yet
+        await h.handle("thêm lời chào ở cuối nữa", "vi")  # Vesper has not said or done anything yet
         await first
         assert [s for s, _ in h.brain.asked] == ["ừ gửi đi", "ừ gửi đi thêm lời chào ở cuối nữa"] and not h.todo
         assert h.last_said == "soạn mail cho Nam. ừ gửi đi thêm lời chào ở cuối nữa" and h.current is None
@@ -181,9 +184,9 @@ def test_what_was_said_before_the_question_is_not_its_answer(tmp_path):
     run(go())
 
 
-def test_emma_answers_only_in_english():
+def test_vesper_answers_only_in_english():
     """Every fixed sentence she says or shows as her own words."""
-    import emma.app as app
+    import vesper.app as app
     vi = tts._VI_CHARS
     lines = [x for group in app.LINES.values() for x in group]
     tree = ast.parse(Path(app.__file__).read_text(encoding="utf-8"))
@@ -223,11 +226,11 @@ def key(t, vk, up=False, scan=30, ext=False, win=0):
 
 
 def test_a_recording_is_cleaned():
-    raw = [key(0.2, 0x11, ext=True), key(0.3, 0x11, True, ext=True),  # Right Ctrl, meant for Emma's microphone
+    raw = [key(0.2, 0x11, ext=True), key(0.3, 0x11, True, ext=True),  # Right Ctrl, meant for Vesper's microphone
            [3.0, "move", 0, 0, 5, 5, 0], [5.0, "move", 0, 0, 90, 90, 0],
            [5.2, "down", "left", 0, 100, 100, 0], [5.3, "up", "left", 0, 100, 100, 0],
            key(6.0, 0x41), key(6.1, 0x41, True), key(7.0, 0x53), key(7.1, 0x53, True),  # the second one goes into a password field
-           [8.0, "down", "left", 0, 9, 9, -1], [8.1, "up", "left", 0, 9, 9, -1],  # a click on Emma
+           [8.0, "down", "left", 0, 9, 9, -1], [8.1, "up", "left", 0, 9, 9, -1],  # a click on Vesper
            key(9.0, 0x11), key(9.1, 0x43), key(9.2, 0x43, True), key(9.3, 0x11, True),
            key(9.9, 0x1B), key(9.95, 0x1B, True), key(10.2, 0x1B), key(10.25, 0x1B, True), [10.4, "move", 0, 0, 7, 7, 0]]
     d = demo.clean(raw, [(0.0, 0)], [(0.0, False), (6.6, False), (6.9, True), (7.4, False), (7.8, False)], {4: "Save"})
@@ -355,7 +358,7 @@ def test_show_once_then_it_is_repeated_without_asking(tmp_path):
         assert ("said", h._line) in seen and "How many" not in str(seen)
         await h.handle("làm lại 5 lần", "vi")
         assert played[1][1] == 5
-    import emma.app as app
+    import vesper.app as app
     old, app.windows = app.windows, N(foreground=lambda: None)
     try:
         run(go())
@@ -363,17 +366,17 @@ def test_show_once_then_it_is_repeated_without_asking(tmp_path):
         app.windows = old
 
 
-def test_the_voice_program_never_outlives_emma():
+def test_the_voice_program_never_outlives_vesper():
     """Killed the hard way, she leaves nothing behind that holds the graphics card."""
     import subprocess
     import sys
 
     import psutil
-    code = ("import os, subprocess, sys, time; from emma.voice.breeze import Breeze; b = Breeze();"
+    code = ("import os, subprocess, sys, time; from vesper.voice.breeze import Breeze; b = Breeze();"
             "p = subprocess.Popen(['ping', '-n', '60', '127.0.0.1'], stdout=subprocess.DEVNULL); b._tie(p);"
             "print(os.getpid(), p.pid, flush=True); time.sleep(60)")
     started = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True, cwd=Path(__file__).parent.parent)
-    emma, voice = (psutil.Process(int(n)) for n in started.stdout.readline().split())
+    vesper, voice = (psutil.Process(int(n)) for n in started.stdout.readline().split())
     assert voice.is_running()
-    emma.kill()
+    vesper.kill()
     voice.wait(5)  # raises when it is still there

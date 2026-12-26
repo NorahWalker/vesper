@@ -7,13 +7,13 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
-from emma import acts, instant, places
-from emma.config import Settings
-from emma.live import Live
-from emma.voice.hearing import Said, combine, fbank
-from emma.win import pointer as pt
-from emma.win import screen as scr
-from emma.win.screen import Element, View
+from vesper import acts, instant, places
+from vesper.config import Settings
+from vesper.live import Live
+from vesper.voice.hearing import Said, combine, fbank
+from vesper.win import pointer as pt
+from vesper.win import screen as scr
+from vesper.win.screen import Element, View
 from test_flow import host, run
 
 
@@ -181,7 +181,7 @@ def test_a_click_follows_what_moved(monkeypatch):
 
 # -- pointing ------------------------------------------------------------
 @pytest.mark.parametrize("said,want", [
-    ("Nhìn vào icon này đi Emma và sau đó hãy copy icon này paste vào timeline này", ["vào icon này", "copy icon này", "vào timeline này"]),
+    ("Nhìn vào icon này đi Vesper và sau đó hãy copy icon này paste vào timeline này", ["vào icon này", "copy icon này", "vào timeline này"]),
     ("copy this icon and put it over here", ["this icon and", "here"]), ("để cái đó qua bên kia", ["để cái đó", "qua bên kia"]),
     ("lúc này tôi đang mệt", []), ("sau đó thì mở nhạc", []), ("tuần này có gì", []), ("I think that is fine", []), ("do it this way", []), ("mở Premiere", []),
     ("làm như thế này nè", []), ("is there any mail", ["there any mail"]),
@@ -289,14 +289,14 @@ def test_when_a_sentence_is_over():
 def test_hiding_and_coming_back(tmp_path):
     async def go():
         h, seen = host(tmp_path)
-        await h.handle("Emma, hide from my screen", "en")
+        await h.handle("Vesper, hide from my screen", "en")
         assert h.hidden and ("hidden", True) in seen and not h.brain.asked and any(s[0] == "said" for s in seen)
         h.brain.go.set()
         await h.handle("soạn mail cho Nam", "vi")  # she goes on working
         assert h.hidden and len(h.brain.asked) == 1
-        await h.handle("Emma ơi", "vi")
+        await h.handle("Vesper ơi", "vi")
         assert not h.hidden and seen.count(("hidden", False)) == 1
-        await h.handle("ẩn đi Emma", "vi")
+        await h.handle("ẩn đi Vesper", "vi")
         assert h.hidden
         await h.handle("hiện ra đi", "vi")
         assert not h.hidden and len(h.brain.asked) == 1
@@ -308,7 +308,7 @@ def test_hiding_also_works_while_busy(tmp_path):
         h, _ = host(tmp_path)
         first = __import__("asyncio").ensure_future(h.handle("cắt đoạn đầu video này", "vi"))
         await __import__("asyncio").sleep(0.1)
-        await h.handle("Emma, hide yourself", "en")
+        await h.handle("Vesper, hide yourself", "en")
         assert h.hidden and not h.todo and not h.stopping
         h.brain.go.set()
         await first
@@ -328,7 +328,7 @@ def test_a_project_is_opened_without_the_mind(tmp_path):
         place = places.Place("another create", "D:\\v\\another create.prproj", 1.0)
         h.places = N(find=lambda n, *a: asked.append(n) or ((place, []) if "create" in n else (None, [place])), latest=lambda *a: [place])
         h.actor._open = lambda p: seen.append(("opened", p))
-        import emma.app as app
+        import vesper.app as app
         old, app.windows = app.windows, N(foreground=lambda: None, list_windows=lambda: [])
         try:
             await h.handle("Mở project a nớ đờ cờ rết", "vi", "mở project another create")  # one pair of ears had it right
@@ -352,7 +352,7 @@ def test_the_mind_hears_both_ears(tmp_path):
 
 
 def test_the_screen_a_window_is_on_comes_along():
-    from emma.app import Host
+    from vesper.app import Host
     two = view(screen=2, origin=(0, -1080))
     v = view(others=[two])
     wins = [N(hwnd=5, exe="Discord.exe", title="general - Discord", rect=(0, -1080, 800, -100), minimized=False)]
@@ -362,7 +362,7 @@ def test_the_screen_a_window_is_on_comes_along():
 
 
 def test_a_picture_is_only_sent_when_it_helps():
-    from emma.app import Host
+    from vesper.app import Host
     v = view([Element(i, "button", f"b{i}", (0, i, 9, i + 9)) for i in range(20)])
     need = lambda said, more=False: Host._needs_picture(said, v, more)
     assert not need("soạn mail cho Nam hẹn mai gặp") and not need("mệt quá") and need("bấm nút màu xanh") and need("what is this error") and need("dán vào", True)
@@ -374,42 +374,41 @@ def test_a_picture_is_only_sent_when_it_helps():
     assert pic.width == 1568 and 882 < pic.height < 1010
 
 
-def test_a_fresh_conversation_knows_what_was_said_meanwhile(tmp_path):
-    import asyncio
+def test_brain_compacts_history_past_rotate_tokens(tmp_path):
+    from vesper.brain import ROTATE_TOKENS, Brain
+    from vesper.providers.base import Message, StreamTiming
 
-    from emma.brain import ROTATE_TOKENS, Brain
+    class EchoProvider:
+        name = "test:echo"
+        coordinate_space = "pixels"
+        base_url = ""
+        timing = StreamTiming()
+
+        async def stream(self, messages, *, images=(), max_tokens=900):
+            yield f"Got {len(messages)} msgs"
 
     async def go():
-        b, sent = Brain(N(store=N(folder=tmp_path, settings=Settings(), memory_text=lambda: ""), spawn=lambda c: jobs.append(asyncio.ensure_future(c)))), []
-        jobs = b.jobs = []
-        gate = asyncio.Event()
-
-        async def call(what, args, *_):
-            if what == "session/new":
-                return {"sessionId": "new"}
-            if what == "session/prompt":
-                sent.append((args["sessionId"], args["prompt"][-1]["text"]))
-                if "system check" in sent[-1][1]:
-                    await gate.wait()
-                return {"stopReason": "end_turn"}
-            return {}
-        b.agy, b.server, b.session = N(call=call, alive=True, on_update={}, refused=False), N(url="u", token="t"), "old"
-        b.tokens = ROTATE_TOKENS + 1
-        await b.after_turn(); await b.after_turn()
-        await asyncio.sleep(0.02)
-        await b.ask("mở nhạc", "mở nhạc", [], lambda t: None)  # while the new one is being prepared
-        gate.set()
-        await jobs[0]
+        b = Brain(N(store=N(folder=tmp_path, settings=Settings(provider="fake", model="demo"), memory_text=lambda: ""),
+                    spawn=lambda c: c))
+        b.provider = EchoProvider()
+        b._provider_key = (b._resolve_spec(), "", "")
+        big = "x" * (ROTATE_TOKENS * 2)
+        b._messages = [
+            Message("user", big),
+            Message("assistant", big),
+            Message("user", "mở nhạc"),
+            Message("assistant", "Opened music."),
+        ]
         await b.ask("to hơn chút", "to hơn chút", [], lambda t: None)
-        await b.ask("thôi", "thôi", [], lambda t: None)
-        assert len(jobs) == 1 and [s for s, _ in sent] == ["new", "old", "new", "new"]
-        assert "User: mở nhạc" in sent[2][1] and sent[3][1] == "thôi"
+        assert not any(big in m.content for m in b._messages)
+        assert any("mở nhạc" in m.content for m in b._messages)
+        assert any("to hơn chút" in m.content for m in b._messages)
     run(go())
 
 
 def test_simple_actions_on_pointed_places_need_no_mind(tmp_path):
-    from emma.acts import BadStep, Declined
-    from emma.app import Host
+    from vesper.acts import BadStep, Declined
+    from vesper.app import Host
 
     def mark(name, exe="adobe premiere pro.exe", what="", area=None):
         return pt.Mark(name, "này", 5, 5, 1, exe, "Cut", (0, 0, 9, 9), what, area)
@@ -447,10 +446,10 @@ def test_simple_actions_on_pointed_places_need_no_mind(tmp_path):
 
 
 def test_a_risky_button_is_asked_about_even_when_only_pointed_at(monkeypatch):
-    from emma import safety
-    from emma.win import windows
+    from vesper import safety
+    from vesper.win import windows
     monkeypatch.setattr(windows, "at", lambda x, y: 0)
-    from emma.acts import Actor, Declined, parse
+    from vesper.acts import Actor, Declined, parse
     a, asked = Actor.__new__(Actor), []
     name = next(n for n in ("Delete", "Send", "Xóa", "Buy now") if safety.click_risk(n, "bấm vào đây"))
     a.marks = {"P1": pt.Mark("P1", "đây", 5, 5, 0, "x.exe", "X", (0, 0, 9, 9), f"button '{name}'")}
@@ -463,7 +462,7 @@ def test_a_risky_button_is_asked_about_even_when_only_pointed_at(monkeypatch):
 
 
 def test_after_only_her_name_she_waits_for_the_rest(tmp_path):
-    from emma.app import Host
+    from vesper.app import Host
     h, _ = host(tmp_path)
     h.apps = N(match=lambda n: None)
-    assert Host.patience(h, "Emma ơi") >= 0.8 > Host.patience(h, "Emma, soạn mail cho Nam")
+    assert Host.patience(h, "Vesper ơi") >= 0.8 > Host.patience(h, "Vesper, soạn mail cho Nam")

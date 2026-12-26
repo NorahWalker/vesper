@@ -1,6 +1,6 @@
-# (sentence, for Emma?, seconds since they last spoke, Emma's last words)
+# (sentence, for Vesper?, seconds since they last spoke, Vesper's last words)
 DEV=[("mày ơi tối nay đi ăn lẩu không",0,300,""),("mở Premiere lên",1,600,""),("alo, ờ ờ tao đang edit dở, tí gọi lại nha",0,60,""),("cái này sao nó lại bị giật vậy ta",1,40,""),("hôm nay mệt quá",1,15,"Saved."),
-("con Emma này xịn thật, nó tự làm hết luôn",0,20,"Done."),("đưa tao cái điều khiển coi",0,400,""),("lưu lại rồi xuất ra 1080p",1,120,""),("chào mọi người, hôm nay mình sẽ hướng dẫn các bạn làm video",0,900,""),("bao nhiêu mb thì gửi được qua Discord",1,200,""),
+("con Vesper này xịn thật, nó tự làm hết luôn",0,20,"Done."),("đưa tao cái điều khiển coi",0,400,""),("lưu lại rồi xuất ra 1080p",1,120,""),("chào mọi người, hôm nay mình sẽ hướng dẫn các bạn làm video",0,900,""),("bao nhiêu mb thì gửi được qua Discord",1,200,""),
 ("no way, he actually did it, look at that",0,500,""),("what's the keyboard shortcut for ripple delete",1,300,""),("mẹ ơi con ăn rồi",0,1000,""),("thôi làm cái khác đi",1,10,"That clip is already muted."),("ngày mai nộp bài rồi mà chưa làm gì hết trời ơi",0,700,""),
 ("you guys wanna play one more",0,300,""),("make it a little bigger",1,12,"There, title's in."),("ê bắn nó đi bắn nó đi, bên trái kìa",0,800,""),("đoạn này lấy từ video nào nhỉ",1,30,""),("yêu em từ cái nhìn đầu tiên, từ ánh mắt ấy",0,500,""),
 ("dịch đoạn này sang tiếng Anh",1,600,""),("ừ thì tại hôm qua nó không trả lời tin nhắn nên tao bực",0,90,""),("can you close all these tabs",1,900,""),("không phải cái đó, cái bên cạnh",1,5,"Opened the first one."),("ông đặt đồ ăn chưa, tui đói rồi",0,240,""),

@@ -1,12 +1,12 @@
 import os,sys; sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); from _here import HERE,OUT
-"""Emma, whole, with real eyes and hands, in the test window only. No microphone; no sound. The mind sees only the test window."""
+"""Vesper, whole, with real eyes and hands, in the test window only. No microphone; no sound. The mind sees only the test window."""
 import os,sys,time,json,threading,subprocess,ctypes,logging,queue
-S=os.path.dirname(os.path.abspath(__file__)); os.environ["EMMA_DATA"]=OUT+"/real"; os.environ.setdefault("HF_HUB_OFFLINE","1"); os.makedirs(OUT+"/real",exist_ok=True)
-from emma.win.windows import dpi_aware; dpi_aware()
+S=os.path.dirname(os.path.abspath(__file__)); os.environ["VESPER_DATA"]=OUT+"/real"; os.environ.setdefault("HF_HUB_OFFLINE","1"); os.makedirs(OUT+"/real",exist_ok=True)
+from vesper.win.windows import dpi_aware; dpi_aware()
 logging.basicConfig(level=20,format="%(relativeCreated)6d %(name)s %(message)s",handlers=[logging.FileHandler(OUT+"/real.log","w","utf-8")])
 for n in("httpx","httpx2","faster_whisper","comtypes"): logging.getLogger(n).setLevel(30)
 from PySide6.QtWidgets import QApplication; from PySide6.QtCore import QTimer; from PIL import Image
-from emma.config import Store; from emma.app import Host; from emma.ui import Bridge,Ui; from emma.win import windows,inputs
+from vesper.config import Store; from vesper.app import Host; from vesper.ui import Bridge,Ui; from vesper.win import windows,inputs
 ONLY=sys.argv[1].split(",") if len(sys.argv)>1 else ["2048","keys","still","moving","sequence","numbers","button","dictate","ink"]
 P=lambda *a:print(*a,flush=True); t00=time.time()
 def idle():
@@ -59,10 +59,10 @@ def stage(k):
         P(f"button: pressed {rep()['saved']} time(s) after {time.perf_counter()-t:.2f}s"); quiet(5)
     elif k=="dictate":
         cmd("note"); time.sleep(.3); h.typed("gõ theo lời tôi nhé"); quiet(4)
-        for s in ("Good morning everyone.","Chào cả nhà, hôm nay mình thử Emma."): h.typed(s); quiet(4); time.sleep(.15)
+        for s in ("Good morning everyone.","Chào cả nhà, hôm nay mình thử Vesper."): h.typed(s); quiet(4); time.sleep(.15)
         h.typed("that's it"); quiet(4); P("dictation:",repr(rep()["text"]),"still on:",h.dictating)
     elif k=="ink":
-        cmd("note"); time.sleep(.3); h.typed("Emma, write hello on my screen, right above the Save note button"); quiet(15); a=time.perf_counter()-t; time.sleep(.5)
+        cmd("note"); time.sleep(.3); h.typed("Vesper, write hello on my screen, right above the Save note button"); quiet(15); a=time.perf_counter()-t; time.sleep(.5)
         pan=[(p.isVisible(),p.rect_,len(p.items)) for p in ui.glass.panes]; P(f"ink after {a:.1f}s:",h.ink.told(lambda x,y:f"{x},{y}"),"| windows",pan,"| says",repr(h.last_reply))
         for s in ("make it red","way bigger"): u=time.perf_counter(); h.typed(s); quiet(5); time.sleep(.9); i=list(h.ink.items.values()); P("  ",s,"->",[(x.colour,x.size) for x in i])
         h.typed("get rid of that"); quiet(5); time.sleep(.3); P("   gone:",not h.ink.items,[p.isVisible() for p in ui.glass.panes])
@@ -71,7 +71,7 @@ def main():
     try:
         e=time.time()+60
         while not h.ready and time.time()<e: time.sleep(.1)
-        P("Emma ready after %.0fs"%(time.time()-t00)); b.caption.emit("Hands off for a minute, please. I'm testing myself.",True); e=time.time()+30
+        P("Vesper ready after %.0fs"%(time.time()-t00)); b.caption.emit("Hands off for a minute, please. I'm testing myself.",True); e=time.time()+30
         while idle()<2.5:
             if time.time()>e: raise Off("the mouse or keyboard was in use for 30 s: nothing was touched")
             time.sleep(.1)

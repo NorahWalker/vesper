@@ -1,11 +1,11 @@
 from _here import HERE,OUT
 import sys,os,time,threading,asyncio,logging
-S=OUT; PART=sys.argv[1]; os.environ["EMMA_DATA"]=S+"/dry_"+PART; from pathlib import Path; Path(S+"/dry_"+PART).mkdir(exist_ok=True)
-from emma.win.windows import dpi_aware; dpi_aware()
+S=OUT; PART=sys.argv[1]; os.environ["VESPER_DATA"]=S+"/dry_"+PART; from pathlib import Path; Path(S+"/dry_"+PART).mkdir(exist_ok=True)
+from vesper.win.windows import dpi_aware; dpi_aware()
 logging.basicConfig(level=20,format="%(relativeCreated)6d %(name)s %(message)s",filename=S+f"/dry_{PART}.log",filemode="w",encoding="utf-8")
 for n in("httpx","httpx2","comtypes"): logging.getLogger(n).setLevel(30)
 from PIL import Image,ImageDraw,ImageFont; from types import SimpleNamespace as N
-from emma.config import Store; from emma.app import Host; import emma.app as app, emma.acts as acts, emma.prompt as prompt; from emma.win.screen import View,Element,MAX_EDGE,OTHER_EDGE; from emma.win.windows import Win; from emma.win import pointer as pt, windows as W
+from vesper.config import Store; from vesper.app import Host; import vesper.app as app, vesper.acts as acts, vesper.prompt as prompt; from vesper.win.screen import View,Element,MAX_EDGE,OTHER_EDGE; from vesper.win.windows import Win; from vesper.win import pointer as pt, windows as W
 f=lambda s:ImageFont.truetype("segoeui.ttf",s)
 def premiere(dialog=""):
     i=Image.new("RGB",(1920,1080),(29,29,29)); d=ImageDraw.Draw(i); T=lambda x,y,t,s=14,c=(200,200,200):d.text((x,y),t,fill=c,font=f(s))
@@ -47,7 +47,7 @@ def one(s,v,said):
     if any(p==s.line for p in ("press ctrl+m",)): state["dialog"]="x"
     return ""
 H.actor._one=one; H.hands=N(stop=lambda:None); H.actor.hands=N(begin=lambda:None,pause=lambda s:None,check=lambda:None,release_all=lambda:None)
-import emma.win.inputs as inp; inp.cursor=lambda:(400,300)
+import vesper.win.inputs as inp; inp.cursor=lambda:(400,300)
 def mark(words,x,y,w=pw,img=None):
     img=img or premiere(); H.pointer._n+=1; n=f"P{H.pointer._n}"; x0,y0=min(max(x-190,0),1540),min(max((y+1080 if y<0 else y)-120,0),840)
     m=pt.Mark(n,words,x,y,w.hwnd,w.exe,w.title,w.rect,"",None,(img.crop((x0,y0,x0+380,y0+240)),(x-x0,(y+1080 if y<0 else y)-y0))); H.pointer.marks[n]=m; return m
@@ -59,11 +59,11 @@ async def q(text,other="",marks=()):
     e=time.perf_counter()-t; first=min([x[0] for x in steps+spoken] or [t+99])-t; rows.append((first,e)); said="".join(x[1] for x in spoken).strip()
     print(f">> {text}{'  ['+', '.join(m.name for m in marks)+']' if marks else ''}\n   first thing {first:.2f}s, all done {e:.2f}s\n   steps: {' | '.join(s for _,s in steps) or '-'}\n   says: {said!r}",flush=True)
 async def main():
-    from emma.brain import Brain
+    from vesper.brain import Brain
     await H.brain.start(); await H.brain.warm_up(); ps=sys.argv[2]
     p1=lambda:mark("icon này",90,720); p2=lambda:mark("timeline này",1400,755)
     J={"a":lambda:q("lưu project lại đi rồi mở cửa sổ xuất video"),"b":lambda:q("copy icon này rồi paste vào timeline này","cóp pi ai con này rồi pết vào tham lai này",[p1(),p2()]),
-     "c":lambda:q("Nhìn vào icon này đi emma, có thấy chúng không?","",[p1()]),"d":lambda:q("bấm vào nút export nhanh màu xanh ở góc trên bên phải"),
+     "c":lambda:q("Nhìn vào icon này đi vesper, có thấy chúng không?","",[p1()]),"d":lambda:q("bấm vào nút export nhanh màu xanh ở góc trên bên phải"),
      "e":lambda:q("xem trong Discord ai vừa nhắn gì"),"f":lambda:q("cắt clip intro ngay chỗ playhead rồi xóa phần đầu đi"),"g":lambda:q("đang mở project tên gì đó"),
      "h":lambda:q("kéo cái này xuống track V2 ở đây","kéo cái này xuống trách vê hai ở đây",[mark("cái này",380,720),mark("ở đây",1300,755)]),"i":lambda:q("mệt quá, edit hoài không xong"),"k":lambda:q("mở mail của Lan"),"l":lambda:q("soạn mail cho Nam hẹn mai 9 giờ gặp ở studio, khoan gửi"),"m":lambda:q("tìm mail về hóa đơn"),"n":lambda:q("có mail nào mới hôm nay không"),"o":lambda:q("what do you think I should eat tonight"),"p":lambda:q("mở YouTube tìm nhạc lofi"),"j":lambda:q("xuất video ra với tên là tập 5, định dạng H264")}
     for p in ps: await J[p]()

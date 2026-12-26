@@ -1,15 +1,15 @@
 # Vesper
 
-**Vesper** is a real-time voice-and-vision Windows desktop AI co-pilot. You speak (in English or Vietnamese) or type; Vesper sees your screens, understands context and pointer gestures, and operates your mouse and keyboard directly—with its own Midnight Sapphire virtual cursor, mid-sentence streaming execution, and local high-speed reflex loops. (You can rename the assistant anytime by voice, e.g. *"call yourself Emma"*.)
+**Vesper** is a real-time voice-and-vision Windows desktop AI co-pilot built on a **Windows-optimized [Freefall](https://github.com/walidboulanouar/freefall) engine**—combining Freefall's input/hook/UIA action pipeline, authentic `vendor:model` provider architecture, and low-latency capture/settle stack with **Vesper's Breeze TTS 2 voice** and **Onyx / Midnight Sapphire UI**. You speak (in English or Vietnamese) or type; Vesper sees your screens, understands context and pointer gestures, and operates your mouse and keyboard directly—with its own Midnight Sapphire virtual cursor, mid-sentence streaming execution, and local high-speed reflex loops. (You can rename the assistant anytime by voice, e.g. *"call yourself Thomas"*.)
 
-Vesper does not integrate into apps or other AIs via private APIs. To work with ChatGPT, Claude, Cursor, Premiere, or browsers, it opens and operates their windows like a colleague sitting next to you. Its only cloud reasoning backend is **Google Antigravity**.
+Vesper does not integrate into apps via private app APIs. To work with desktop apps or browsers, it operates their windows via Windows UI Automation, `PostMessageW`, or `SendInput`. AI model connections match Freefall's architecture: `auto` (picks your configured API key, signed-in **ChatGPT / Codex CLI**, or local **Ollama** vision model, falling back to offline `fake:demo`), **OpenAI Responses**, **OpenRouter**, **Anthropic Claude**, **Gemini**, **DeepSeek**, **Vercel AI Gateway**, and **Ollama / LM Studio / vLLM**.
 
 ## Quick Start
 
 ### Option 1: One-Click Installer (`VesperSetup.exe` from GitHub Releases)
 1. Download `VesperSetup.exe` from the [Releases](https://github.com/NorahWalker/vesper/releases) page.
-2. Run `VesperSetup.exe`. It will clone the repository (if needed), create `.venv`, install Python dependencies, and automatically download the local voice and speech-recognition models into `models/` while pairing them with Emma's bundled voice reference (`emma/voice/voice.wav`).
-3. Ensure **Google Antigravity CLI** (`agy.exe`) is available in `agy\` or your local Antigravity installation and signed in.
+2. Run `VesperSetup.exe`. It will clone the repository (if needed), create `.venv`, install Python dependencies, and automatically download the local voice and speech-recognition models into `models/` while pairing them with Vesper's bundled voice reference (`vesper/voice/voice.wav`).
+3. Sign in to **Codex CLI** (`codex login`) or set an API key (`OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `AI_GATEWAY_API_KEY`), or run a local **Ollama** vision model.
 4. Double-click **`Start Vesper.cmd`**.
 
 ### Option 2: Manual Setup
@@ -60,12 +60,12 @@ Vesper does not integrate into apps or other AIs via private APIs. To work with 
 ## Smart Speech Discrimination
 
 When the microphone stays open, Vesper distinguishes between speech directed at her versus background conversations, phone calls, reading aloud, or third-person remarks about her:
-- Clear commands or sentences calling `"Emma"` act immediately.
+- Clear commands or sentences calling `"Vesper"` (or whatever custom name you give her) act immediately.
 - Clear bystander talk is ignored locally in `<1 ms` (and briefly remembered as context in case you turn to her next).
 - Ambiguous utterances are silently evaluated by the Brain without touching the screen; if not for Vesper, she returns `> not for me`.
 
 ## Privacy & Architecture
 
 - **Microphone audio never leaves your PC:** Speech recognition (`Qwen3-ASR 1.7B` + `Gipformer 1.5`, with `Whisper` fallback) and voice synthesis (`Breeze TTS 2` with `Kokoro` fallback) run locally.
-- **Cloud reasoning:** Only transcribed text and screenshots (when visual reasoning is needed) are sent to Google Antigravity.
-- **Anti-cheat safety:** Vesper refuses to send input to anti-cheat protected games (`never_act_in` in `emma/config.py`) or elevated administrator windows.
+- **Cloud / model reasoning:** Only transcribed text and screenshots (when visual reasoning is needed) are sent to the configured Freefall provider (or stay 100% local when using Ollama).
+- **Anti-cheat safety:** Vesper refuses to send input to anti-cheat protected games (`never_act_in` in `vesper/config.py`) or elevated administrator windows.

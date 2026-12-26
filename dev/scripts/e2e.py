@@ -1,13 +1,13 @@
 from _here import HERE,OUT
 import sys,os,time,threading,subprocess,ctypes
-S,part=OUT,sys.argv[1]; os.environ["EMMA_DATA"]=f"{S}/e2e_{part}"; os.environ.setdefault("HF_HUB_OFFLINE","1")
+S,part=OUT,sys.argv[1]; os.environ["VESPER_DATA"]=f"{S}/e2e_{part}"; os.environ.setdefault("HF_HUB_OFFLINE","1")
 from pathlib import Path
-from emma.win.windows import dpi_aware; dpi_aware()
-import logging; Path(os.environ["EMMA_DATA"]).mkdir(exist_ok=True)
+from vesper.win.windows import dpi_aware; dpi_aware()
+import logging; Path(os.environ["VESPER_DATA"]).mkdir(exist_ok=True)
 logging.basicConfig(level=20,format="%(relativeCreated)6d %(name)s %(message)s",handlers=[logging.FileHandler(f"{S}/e2e_{part}.log","w","utf-8")])
 for n in("httpx","httpx2","vieneu","Vieneu","faster_whisper","comtypes"): logging.getLogger(n).setLevel(30)
 from PySide6.QtWidgets import QApplication; from PySide6.QtCore import QTimer
-from emma.config import Store; from emma.app import Host; from emma.ui import Bridge,Ui; from emma.win import windows,inputs; import emma.acts as acts
+from vesper.config import Store; from vesper.app import Host; from vesper.ui import Bridge,Ui; from vesper.win import windows,inputs; import vesper.acts as acts
 import numpy as np, soxr
 def idle():
     class L(ctypes.Structure): _fields_=[("s",ctypes.c_uint),("t",ctypes.c_uint)]
@@ -16,11 +16,11 @@ P=lambda *a:(print(*a,flush=True))
 app=QApplication([]); app.setQuitOnLastWindowClosed(False); st=Store(); st.update({"voice_volume":0.0,"chimes":False},by_user=True)
 b=Bridge(); h=Host(st,b); states=[]; b.state.connect(lambda s:states.append((time.perf_counter(),s))); ui=None if part in ('quiet','local','sky') else Ui(h,b); h.ears.open=h.ears.close=lambda:None
 def say(text):
-    from emma.voice import tts
+    from vesper.voice import tts
     a=np.concatenate(list(h.voice.synth(text))) if False else None
 def audio(text):
     v=st.settings.voice_volume; h.store.settings.voice_volume=1.0; x=np.concatenate(list(h.voice.synth(text))); h.store.settings.voice_volume=v
-    from emma.voice.tts import RATE; return soxr.resample(x,RATE,16000).astype(np.float32)*.6
+    from vesper.voice.tts import RATE; return soxr.resample(x,RATE,16000).astype(np.float32)*.6
 def speak(text):
     x=np.concatenate([np.zeros(8000,np.float32),A[text],np.zeros(16000*2,np.float32)])+np.random.default_rng(0).normal(0,4e-4,40000+len(A[text])).astype(np.float32)
     end=0
@@ -56,13 +56,13 @@ def main():
 A={}
 def blind():
     from PIL import Image
-    from emma.win.screen import View
+    from vesper.win.screen import View
     look=h.eyes.look
     def fake(*a,**k):
         v=look(*a,**k); v.image=Image.open(HERE+"/u_panel1.png").convert("RGB").resize(v.image.size); v.elements=[]; v.window=None; v.others=[]; v.words=None; return v
     h.eyes.look=fake
 def local():
-    from emma.win.screen import Element; from types import SimpleNamespace as N; import emma.app as M
+    from vesper.win.screen import Element; from types import SimpleNamespace as N; import vesper.app as M
     look=h.eyes.look
     def fake(*a,**k):
         v=look(*a,**k); v.elements=[Element(i+1,"button",n,(100+i*60,50,150+i*60,70)) for i,n in enumerate(("File","Edit","Import","Export","Cancel"))]; v.window=N(hwnd=1,pid=1,exe="x.exe",title="X",rect=(0,0,1920,1080)); return v
@@ -70,11 +70,11 @@ def local():
     h.hands.begin=lambda:None; h.hands.press=lambda k,n=1:did.append((time.perf_counter(),f"PRESS {k} x{n}")); h.hands.scroll=lambda *a,**k:did.append((time.perf_counter(),f"SCROLL {a}")); h.actor._front=lambda:N(hwnd=1,pid=1,exe="x.exe",title="X")
     M.windows.focus=lambda hw:False; return did
 PARTS={"sky":r"""
-blind(); real_begin=h.hands.begin; did=local(); h.hands.begin=real_begin; games=[]; h.game_play=lambda spec: games.append(spec); P("ears:",bool(h.hearing.wide),bool(h.hearing.viet),"natural voice",bool(h.voice.natural),"MB free",__import__("emma.voice.engine",fromlist=["x"]).free_mb())
-from types import SimpleNamespace as N; import emma.app as M; title=["Inbox"]; M.windows.foreground=lambda:N(hwnd=1,pid=1,exe="chrome.exe",title=title[0],rect=(0,0,1920,1080),minimized=False)
+blind(); real_begin=h.hands.begin; did=local(); h.hands.begin=real_begin; games=[]; h.game_play=lambda spec: games.append(spec); P("ears:",bool(h.hearing.wide),bool(h.hearing.viet),"natural voice",bool(h.voice.natural),"MB free",__import__("vesper.voice.engine",fromlist=["x"]).free_mb())
+from types import SimpleNamespace as N; import vesper.app as M; title=["Inbox"]; M.windows.foreground=lambda:N(hwnd=1,pid=1,exe="chrome.exe",title=title[0],rect=(0,0,1920,1080),minimized=False)
 h.actor._one=(lambda old:lambda s,v,said:(h.ink.do(s.text,lambda x,y,n=None:(int(x),int(y)),1),did.append((time.perf_counter(),"INK "+s.text)))[0] or "" if s.verb=="ink" else old(s,v,said))(h.actor._one)
-Q=(("2048","Left, down, left."),("Inbox","Emma, write hello on my screen."),("Inbox","Make it red."),("Inbox","Way bigger."),("Inbox","Emma, take dictation."),("Inbox","Good morning everyone."),("Inbox","That's it."),("Inbox","Play 2048 as fast as you can."))
-G=("Emma, write a short thank you note","to Lan, for the birthday cake.")
+Q=(("2048","Left, down, left."),("Inbox","Vesper, write hello on my screen."),("Inbox","Make it red."),("Inbox","Way bigger."),("Inbox","Vesper, take dictation."),("Inbox","Good morning everyone."),("Inbox","That's it."),("Inbox","Play 2048 as fast as you can."))
+G=("Vesper, write a short thank you note","to Lan, for the birthday cake.")
 for _,q in Q: A[q]=audio(q)
 A["split"]=np.concatenate([audio(G[0]),np.zeros(int(16000*.55),np.float32),audio(G[1])])
 h.mic(True); heard=[]; real=h.heard; h.ears.on_heard=lambda x:(heard.append(x),real(x))
@@ -85,8 +85,8 @@ for w,q in Q:
     P(f">> [{w}] {q}\n   heard {[y.text for y in heard]}"); P("   "+(" | ".join(f"{v} at {a-end:.2f}s" for a,v in did[:8]) or "no step"),"| first sound",round(h.voice.first_audio_at-end,2) if h.voice.first_audio_at else None,"| to the mind",[r[0][:90] for r in list(h.brain.recent)[n:]],"| says",repr(h.last_reply[:80]),"| ink",[(i.texts,i.colour) for i in h.ink.items.values()])
 h.mic(False)
 ""","local":r'''
-blind(); did=local(); P("ears:",bool(h.hearing.wide),bool(h.hearing.viet),"natural voice",bool(h.voice.natural),"MB free",__import__("emma.voice.engine",fromlist=["x"]).free_mb())
-Q=("Open the another create project.","Click on Export.","Press control S.","Scroll down.","Emma, hide from my screen.","Can you open up Chrome for me?","Emma, what is seventeen times six?","Write a short thank you note to Lan.")
+blind(); did=local(); P("ears:",bool(h.hearing.wide),bool(h.hearing.viet),"natural voice",bool(h.voice.natural),"MB free",__import__("vesper.voice.engine",fromlist=["x"]).free_mb())
+Q=("Open the another create project.","Click on Export.","Press control S.","Scroll down.","Vesper, hide from my screen.","Can you open up Chrome for me?","Vesper, what is seventeen times six?","Write a short thank you note to Lan.")
 for q in Q: A[q]=audio(q)
 h.mic(True); heard=[]; real=h.heard; h.ears.on_heard=lambda x:(heard.append(x),real(x))
 for q in Q:
@@ -98,8 +98,8 @@ for q in Q:
 h.mic(False)
 ''',"demo":'''
 blind()
-from emma import demo as D
-from emma.win import windows as W, inputs as I
+from vesper import demo as D
+from vesper.win import windows as W, inputs as I
 I._send=lambda i:P('   (blocked an input)')
 W.foreground=lambda:W.Win(0,'Minecraft','minecraft.exe',1,(0,0,800,600),False) if False else type('X',(),dict(hwnd=0,title='Minecraft',exe='minecraft.exe',pid=1,rect=(0,0,800,600),minimized=False))()
 class R:

@@ -1,6 +1,6 @@
 from _here import HERE,OUT
-import sys,time,ctypes; from emma.win.windows import dpi_aware; from PySide6.QtWidgets import QApplication; from PySide6.QtCore import QTimer; from ctypes import wintypes as w
-app=QApplication([]); from emma import glass; from emma.ink import Ink; g=glass.Glass(); k=Ink(g.put); u=ctypes.windll.user32; import mss
+import sys,time,ctypes; from vesper.win.windows import dpi_aware; from PySide6.QtWidgets import QApplication; from PySide6.QtCore import QTimer; from ctypes import wintypes as w
+app=QApplication([]); from vesper import glass; from vesper.ink import Ink; g=glass.Glass(); k=Ink(g.put); u=ctypes.windll.user32; import mss
 mons=[(m["left"],m["top"],m["width"],m["height"]) for m in mss.mss().monitors[1:]]; print("screens",mons,"front before",u.GetForegroundWindow())
 k.do('t label 60 60 "·" size 10',lambda x,y,s=None:(mons[0][0]+int(x),mons[0][1]+int(y))); k.do('u label 60 60 "·" size 10',lambda x,y,s=None:(mons[-1][0]+int(x),mons[-1][1]+int(y)))
 def look():

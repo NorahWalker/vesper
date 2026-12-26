@@ -22,10 +22,10 @@ from arcade import (
     World,
 )
 
-from emma import acts, demo, instant, live
-from emma.app import Ask
-from emma.games.play import GameError, Gamer, Spec, detect_play_region
-from emma.win.screen import Element, View
+from vesper import acts, demo, instant, live
+from vesper.app import Ask
+from vesper.games.play import GameError, Gamer, Spec, detect_play_region
+from vesper.win.screen import Element, View
 
 
 @pytest.fixture(autouse=True)
@@ -40,8 +40,8 @@ def no_hooks(monkeypatch):
 def ocr_find_text(a: np.ndarray, wanted: str) -> tuple[int, int] | None:
     """Fast deterministic OCR stand-in for tests using RapidOCR/pytesseract-free pixel matching or exact known labels."""
     from rapidfuzz import fuzz
-    from emma.win.reading import Reader
-    from emma.win.windows import fold
+    from vesper.win.reading import Reader
+    from vesper.win.windows import fold
 
     if not hasattr(ocr_find_text, "_reader"):
         ocr_find_text._reader = Reader()
@@ -211,7 +211,7 @@ def test_actor_found_again_self_heals_shifted_element():
 # -- 4. Mid-sentence streaming invalidation, scroll, and rapid queueing ------
 def test_mid_sentence_open_invalidates_stale_view_and_queues_fast_followups(tmp_path):
     from test_flow import host, run
-    from emma.voice.ears import Heard
+    from vesper.voice.ears import Heard
 
     async def go():
         h, _ = host(tmp_path)

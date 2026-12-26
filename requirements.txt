@@ -18,6 +18,7 @@ fsspec==2026.9.0
 h11==0.16.0
 hf-xet==1.8.2
 httpcore2==2.18.2
+httpx>=0.28.0
 httpx2==2.18.2
 huggingface_hub==2.8.0
 humanfriendly==10.1

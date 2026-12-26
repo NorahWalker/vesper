@@ -55,12 +55,12 @@ def _download_url(url: str, dest: Path) -> None:
 
 def download_models(py: Path) -> None:
     print("[3/4] Checking bundled voice reference & downloading voice/ASR models...")
-    ref_wav = ROOT / "emma" / "voice" / "voice.wav"
-    ref_txt = ROOT / "emma" / "voice" / "voice.txt"
+    ref_wav = ROOT / "vesper" / "voice" / "voice.wav"
+    ref_txt = ROOT / "vesper" / "voice" / "voice.txt"
     if ref_wav.exists() and ref_txt.exists():
-        print("  - Emma voice reference found (emma/voice/voice.wav).")
+        print("  - Vesper voice reference found (vesper/voice/voice.wav).")
     else:
-        print("  ! Warning: emma/voice/voice.wav or voice.txt missing.")
+        print("  ! Warning: vesper/voice/voice.wav or voice.txt missing.")
 
     for dest, url in KOKORO_FILES.items():
         try:
@@ -90,12 +90,15 @@ def download_models(py: Path) -> None:
 
 
 def check_external_tools() -> None:
-    print("[4/4] Checking external runtime binaries...")
+    print("[4/4] Checking external runtime & Freefall AI providers...")
     audio_exe = ROOT / "voice_engine" / "audiocpp_server.exe"
-    agy_local = ROOT / "agy" / "agy.exe"
-    agy_sys = Path(os.environ.get("LOCALAPPDATA", "")) / "agy" / "bin" / "agy.exe"
     print(f"  - audio.cpp (Breeze/Qwen GPU runtime): {'OK' if audio_exe.exists() else 'MISSING (place audiocpp_server.exe in voice_engine/ for GPU TTS/ASR; CPU fallback Kokoro/Whisper still works)'}")
-    print(f"  - Antigravity CLI (agy.exe): {'OK' if (agy_local.exists() or agy_sys.exists()) else 'MISSING (install Antigravity CLI and sign in)'}")
+    has_key = any(os.environ.get(k) for k in (
+        "OPENROUTER_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_API_KEY",
+        "GEMINI_API_KEY", "GOOGLE_API_KEY", "DEEPSEEK_API_KEY", "AI_GATEWAY_API_KEY",
+    ))
+    codex = shutil.which("codex")
+    print(f"  - Freefall AI backend: {'API key found' if has_key else 'Codex CLI found' if codex else 'Configure an API key, Codex CLI (`codex login`), or Ollama in Control Panel'}")
     print("\nSetup complete. Run 'Start Vesper.cmd' to launch Vesper.")
 
 

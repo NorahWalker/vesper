@@ -4,19 +4,19 @@ import time
 import numpy as np
 import pytest
 
-from emma.ink import Ink
-from emma import acts, instant, safety
-from emma.config import Settings, Store
-from emma.prompt import no_mentions, settings_line, turn
-from emma.voice.ears import BLOCK, RATE, Ears
-from emma.voice.hearing import Said, is_ghost
-from emma.voice.tts import Chunker, language_of, speakable, shown
+from vesper.ink import Ink
+from vesper import acts, instant, safety
+from vesper.config import Settings, Store
+from vesper.prompt import no_mentions, settings_line, turn
+from vesper.voice.ears import BLOCK, RATE, Ears
+from vesper.voice.hearing import Said, is_ghost
+from vesper.voice.tts import Chunker, language_of, speakable, shown
 
 APPS = {"premiere": "Adobe Premiere Pro 2026", "chrome": "Google Chrome", "capcut": "CapCut"}
 
 
 @pytest.mark.parametrize("said,action,args", [
-    ("Dừng lại!", "stop", {}), ("stop", "stop", {}), ("Emma ơi dừng", None, None),
+    ("Dừng lại!", "stop", {}), ("stop", "stop", {}), ("Vesper ơi dừng", None, None),
     ("tắt mic", "mic", {}), ("nói lại đi", "repeat", {}), ("say that again", "repeat", {}),
     ("Im lặng", "speak_mode", {"value": "silent"}), ("Chỉ nói khi cần thiết", "speak_mode", {"value": "important"}),
     ("cuộn xuống", "scroll", {"notches": 5}), ("Cuộn lên một chút", "scroll", {"notches": -2}),
@@ -45,15 +45,17 @@ def test_instant_is_fast():
 
 
 @pytest.mark.parametrize("said,named,rest", [
-    ("Emma ơi, mở nhạc", True, "mở nhạc"), ("Hey Emma, open Chrome", True, "open Chrome"), ("Emma.", True, ""),
-    ("chị Emma ơi giúp em", True, "giúp em"), ("Mở nhạc đi Emma", False, "Mở nhạc đi Emma"), ("Emmanuel đến chưa", False, "Emmanuel đến chưa"),
+    ("Vesper ơi, mở nhạc", True, "mở nhạc"), ("Hey Vesper, open Chrome", True, "open Chrome"), ("Vesper.", True, ""),
+    ("chị Vesper ơi giúp em", True, "giúp em"), ("Mở nhạc đi Vesper", False, "Mở nhạc đi Vesper"), ("Vespera đến chưa", False, "Vespera đến chưa"),
 ])
 def test_name(said, named, rest):
     assert instant.strip_name(said) == (named, rest)
 
 
 def test_name_can_change():
+    assert instant.strip_name("Thomas ơi làm đi", "Thomas") == (True, "làm đi")
     assert instant.strip_name("Luna ơi làm đi", "Luna") == (True, "làm đi")
+    assert instant.strip_name("Alex ơi làm đi", "Vesper") == (False, "Alex ơi làm đi")
 
 
 @pytest.mark.parametrize("label,said,risky", [
@@ -116,7 +118,7 @@ def test_parse_refuses(bad):
 
 
 def test_open_path_with_backslashes():
-    assert acts.parse(r'open "D:\GTA 67\Emma AI"')[0].text == r"D:\GTA 67\Emma AI"
+    assert acts.parse(r'open "D:\GTA 67\Vesper AI"')[0].text == r"D:\GTA 67\Vesper AI"
     assert acts.parse(r"open D:\new\table")[0].text == r"D:\new\table"
 
 
@@ -132,7 +134,7 @@ def test_punctuation_is_not_spoken():
 def test_a_ticked_box_is_noticed():
     from PIL import Image, ImageDraw
 
-    from emma.win.screen import changed
+    from vesper.win.screen import changed
     a = Image.new("L", (1568, 882), 240)
     b = a.copy()
     ImageDraw.Draw(b).rectangle((500, 400, 511, 411), fill=60)
@@ -164,7 +166,7 @@ def test_ghosts():
 
 
 def test_doubtful_short_phrases_are_dropped():
-    from emma.voice.hearing import unsure
+    from vesper.voice.hearing import unsure
     assert unsure("Tăng âm lượng.", -0.78) and not unsure("Cuộn xuống.", -0.13)
     assert not unsure("mở Premiere rồi cắt đoạn đầu giúp em", -0.7)
 
@@ -183,14 +185,15 @@ def test_store(tmp_path):
 
 def test_old_settings_are_carried_over(tmp_path):
     (tmp_path / "settings.json").write_text(json.dumps({
-        "self_vi": "chị", "user_en": "darling", "reply_language": "auto", "voice_en": "kokoro:bf_emma", "voice_rate": -10, "voice_volume": 0.2,
-        "style": "warm, composed and quietly confident; nurturing, a little teasing"}), encoding="utf-8")
+        "self_vi": "chị", "user_en": "darling", "reply_language": "auto", "voice_volume": 0.2,
+        "provider": "antigravity", "model": "gemini-4-hydrogen-low"}), encoding="utf-8")
     s = Store(tmp_path).settings
-    assert (s.pet_name, s.voice_volume, s.style) == ("darling", 0.2, Settings().style)
+    assert (s.pet_name, s.voice_volume, s.provider, s.model) == ("darling", 0.2, "auto", "")
 
 
 def test_settings_line():
-    assert "sweetheart" in settings_line(Settings()) and "Vietnamese" not in settings_line(Settings())
+    s = Settings(pet_name="buddy")
+    assert "your name: Vesper" in settings_line(s) and "buddy" in settings_line(s) and "Vietnamese" not in settings_line(s)
 
 
 class FakeWhisper:
@@ -252,7 +255,7 @@ def test_silence_is_not_transcribed():
     assert not got and w.calls == 0
 
 
-def test_talking_over_emma():
+def test_talking_over_vesper():
     barged = []
     e, w, got = make_ears(muted=lambda: True, on_barge=lambda: barged.append(1))
     e.turn_on(); feed(e, 3, 0.012)  # her own voice from the speakers
@@ -264,7 +267,7 @@ def test_talking_over_emma():
 def host():
     from types import SimpleNamespace as N
 
-    from emma.app import Host
+    from vesper.app import Host
     h, out = Host.__new__(Host), []
     signal = N(emit=lambda *a: None)
     h.store = N(settings=Settings())
@@ -279,6 +282,9 @@ def host():
     h._early_done, h._early_keys = [], set()
     h.view_job, h.view_at = None, 0.0
     h._look_early = lambda: None
+    h.ring = None
+    h.hook = N(user_key_count=0, user_mouse_count=0)
+    h._last_brain_cfg = ()
     h.spawn = lambda c: (out.append(1), c.close())
     return h, out
 
@@ -287,10 +293,10 @@ def host():
     ("mở Premiere", False, False, False, True), ("ừ", False, False, False, False), ("ok em", True, False, False, False),
     ("ngày mười bốn tháng ba", False, True, False, False), ("khoan, mở file khác đi", True, True, False, True),
     ("Dừng lại.", True, True, False, True), ("tháng này ngày nào nhé", False, True, False, True),
-    ("tối nay ăn gì", False, False, True, False), ("Emma ơi mở Premiere", False, False, True, True), ("", False, False, False, False),
+    ("tối nay ăn gì", False, False, True, False), ("Vesper ơi mở Premiere", False, False, True, True), ("", False, False, False, False),
 ])
 def test_what_is_acted_on(text, busy, barge, need_name, acted):
-    from emma.voice.ears import Heard
+    from vesper.voice.ears import Heard
     h, out = host()
     h.brain.busy, h.store.settings.need_name = busy, need_name
     h.heard(Heard(text, "vi", 1.0, 0.1, barge))
@@ -298,7 +304,7 @@ def test_what_is_acted_on(text, busy, barge, need_name, acted):
 
 
 def test_yes_to_a_question_is_heard():
-    from emma.voice.ears import Heard
+    from vesper.voice.ears import Heard
     h, out = host()
     h.last_reply = "Chị lưu luôn nhé?"
     h.heard(Heard("ừ", "vi", 1.0, 0.1))
@@ -308,7 +314,7 @@ def test_yes_to_a_question_is_heard():
 @pytest.mark.parametrize("said,hard", [("Sửa lỗi code giúp em", True), ("fix the bug please", True), ("viết báo cáo tuần này", True),
                                        ("mở Premiere", False), ("đọc cái này", False), ("bấm nút Save", False), ("suy nghĩ kỹ rồi nói", True)])
 def test_what_goes_to_the_stronger_mind(said, hard):
-    from emma.brain import is_hard
+    from vesper.brain import is_hard
     assert is_hard(said) is hard
 
 
@@ -318,54 +324,26 @@ def test_typing_to_an_ai_in_a_terminal():
     assert safety.key_risk("enter", "WindowsTerminal.exe", "claude", True, "xóa thư mục này")
 
 
-def test_only_own_tools_are_allowed(tmp_path):
-    from emma.agy import is_own_tool, reads_own_picture
-    assert is_own_tool({"name": "mcp_pc_act"}) and is_own_tool({"name": "call_mcp_tool", "rawInput": {"ServerName": "pc"}})
-    assert is_own_tool({"name": "call_mcp_tool", "rawInput": {"ServerName": "pc_6bf29b57", "ToolName": "jobs"}})
-    for other in ("pc_", "pc_evil", "pc_6bf29b57x", "xpc_6bf29b57", "pc_6bf29b57/../x", None):
-        assert not is_own_tool({"name": "call_mcp_tool", "rawInput": {"ServerName": other}})
-    note = tmp_path / "antigravity-cli" / "mcp" / "pc_6bf29b57" / "watch.json"
-    assert reads_own_picture({"name": "read_file", "rawInput": {"Path": str(note)}}, tmp_path)
-    for bad in (note.parent.parent / "other" / "a.json", note.with_suffix(".txt"), note.parent / ".." / ".." / "settings.json", note.parent / "x" / "a.json"):
-        assert not reads_own_picture({"name": "read_file", "rawInput": {"Path": str(bad)}}, tmp_path)
-    assert not is_own_tool({"name": "run_command", "title": "mcp_pc_act"}) and not is_own_tool({"name": "call_mcp_tool", "rawInput": {"ServerName": "x"}})
-    mine = tmp_path / "antigravity-cli" / "brain" / "a.jpg"
-    assert reads_own_picture({"name": "read_file", "args": {"Path": str(mine)}}, tmp_path)
-    for bad in (str(mine.parent / ".." / "settings.json"), "C:/Windows/win.ini", None):
-        assert not reads_own_picture({"name": "read_file", "args": {"Path": bad}}, tmp_path)
+def test_freefall_provider_registry_and_specs():
+    from vesper import providers
+
+    assert set(("openai", "chatgpt", "openrouter", "anthropic", "gemini", "deepseek", "vercel", "ollama", "fake")) <= set(providers.VENDORS)
+    assert providers.parse_spec("auto", "gemini:gemini-2.5-flash") == ("gemini", "gemini-2.5-flash")
+    assert providers.parse_spec("chatgpt", "") == ("chatgpt", "default")
+    p = providers.get_provider("fake:demo")
+    assert p.name == "fake:demo"
 
 
-def test_tool_server():
-    import asyncio
-    import threading
-    import urllib.error
-    import urllib.request
+def test_freefall_accounts_and_first_model():
+    from vesper import accounts, first_model
 
-    from emma.toolserver import ToolServer, tool
-
-    @tool("add", "", {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]})
-    async def add(a):
-        return {"content": [{"type": "text", "text": str(a["a"] + 1)}]}
-
-    loop = asyncio.new_event_loop()
-    threading.Thread(target=loop.run_forever, daemon=True).start()
-    refuse = [""]
-    s = ToolServer(loop, [add], lambda: refuse[0])
-
-    def call(args, token=s.token, **headers):
-        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "add", "arguments": args}}).encode()
-        r = urllib.request.Request(s.url, body, {"Authorization": f"Bearer {token}", **headers})
-        return json.loads(urllib.request.urlopen(r, timeout=5).read())["result"]
-
-    assert call({"a": 1, "toolSummary": "x"})["content"][0]["text"] == "2"
-    assert call({"a": "1"})["isError"] and call({})["isError"] and call({"a": 1, "b": 2})["isError"]
-    refuse[0] = "stopped"
-    assert call({"a": 1})["isError"]
-    for kw in ({"token": "wrong"}, {"Origin": "https://evil.example"}, {"Host": "evil.example"}):
-        with pytest.raises(urllib.error.HTTPError):
-            call({"a": 1}, **kw)
-    s.close()
-    loop.call_soon_threadsafe(loop.stop)
+    assert first_model.pick(lambda v: v == "openrouter", lambda: True, lambda: []) == "openrouter:anthropic/claude-haiku-5.5"
+    assert first_model.pick(lambda v: False, lambda: True, lambda: []) == "chatgpt:default"
+    assert first_model.pick(lambda v: v == "gemini", lambda: False, lambda: []) == "gemini:gemini-2.5-flash"
+    assert first_model.pick(lambda v: False, lambda: False, lambda: ["qwen3-vl:8b"]) == "ollama:qwen3-vl:8b"
+    assert first_model.pick(lambda v: False, lambda: False, lambda: []) == "fake:demo"
+    assert accounts._classify_codex(0, "Logged in using ChatGPT") == accounts.SIGNED_IN
+    assert accounts._classify_claude(0, '{"loggedIn": true}') == accounts.SIGNED_IN
 
 
 def test_screen_text_cannot_attach_files():

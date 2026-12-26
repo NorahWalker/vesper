@@ -1,5 +1,5 @@
 import os,sys; sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); from _here import HERE,OUT
-import time,random,sys,numpy as np,glob,os,hashlib; from PIL import Image,ImageDraw,ImageFont; from emma.games import sight as S
+import time,random,sys,numpy as np,glob,os,hashlib; from PIL import Image,ImageDraw,ImageFont; from vesper.games import sight as S
 R=random.Random(5); med=lambda r:sorted(r)[len(r)//2]; held=lambda n:int(hashlib.md5(n.lower().encode()).hexdigest(),16)%3==0
 S._digits(); t=time.perf_counter(); own={f.lower() for f in S._FONTS}; base=S._digits()
 # fonts a person can read as digits: judged by the base examples alone

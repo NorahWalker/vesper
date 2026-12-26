@@ -1,4 +1,4 @@
-"""Comprehensive stress tests for Emma's reflex engine, Midnight Sapphire virtual cursor, mouse coexistence, and intent discrimination."""
+"""Comprehensive stress tests for Vesper's reflex engine, Midnight Sapphire virtual cursor, mouse coexistence, and intent discrimination."""
 
 from __future__ import annotations
 
@@ -11,11 +11,11 @@ import pytest
 from PIL import Image, ImageDraw
 from arcade import H, W, HumanBenchmarkAim, Range, ReactionTest, RespawnRange
 
-from emma import addressed, demo, instant, tools
-from emma.games import play
-from emma.games.play import Gamer, Spec, find_hero_banner, find_reaction_area
-from emma.win import inputs
-from emma.win.inputs import Hands, Stopped, Takeover
+from vesper import addressed, demo, instant, tools
+from vesper.games import play
+from vesper.games.play import Gamer, Spec, find_hero_banner, find_reaction_area
+from vesper.win import inputs
+from vesper.win.inputs import Hands, Stopped, Takeover
 
 
 @pytest.fixture(autouse=True)
@@ -157,7 +157,7 @@ def test_cursor_overlay_smoke():
     if os.name != "nt":
         return
     from PySide6.QtWidgets import QApplication
-    from emma.cursor import CursorOverlay
+    from vesper.cursor import CursorOverlay
 
     app = QApplication.instance() or QApplication([])
     c = CursorOverlay()
@@ -171,19 +171,19 @@ def test_cursor_overlay_smoke():
 
 # -- 4. Addressed-speech & task discrimination stress suite ------------------
 @pytest.mark.parametrize("said,around,want", [
-    # Directed to Emma (tasks, reflex tests, direct questions, follow-ups)
-    ("làm bài test phản xạ giúp tôi", {}, "emma"),
-    ("test aim trainer đi", {}, "emma"),
-    ("click when it turns green", {}, "emma"),
-    ("mấy giờ rồi", {}, "emma"),
-    ("tính giùm 125 nhân 8", {}, "emma"),
-    ("cảm ơn nhé", {"quiet_s": 5}, "emma"),
-    ("sai rồi, bấm lại đi", {"quiet_s": 6}, "emma"),
-    ("chưa xong mà, bấm tiếp đi", {"quiet_s": 8}, "emma"),
+    # Directed to Vesper (tasks, reflex tests, direct questions, follow-ups)
+    ("làm bài test phản xạ giúp tôi", {}, "vesper"),
+    ("test aim trainer đi", {}, "vesper"),
+    ("click when it turns green", {}, "vesper"),
+    ("mấy giờ rồi", {}, "vesper"),
+    ("tính giùm 125 nhân 8", {}, "vesper"),
+    ("cảm ơn nhé", {"quiet_s": 5}, "vesper"),
+    ("sai rồi, bấm lại đi", {"quiet_s": 6}, "vesper"),
+    ("chưa xong mà, bấm tiếp đi", {"quiet_s": 8}, "vesper"),
     ("sao nó báo lỗi hoài vậy", {}, "unsure"),  # goes to brain to inspect screen
-    # Not for Emma (third-person about Emma, bystanders, calls, self-talk)
-    ("con Emma này hay ghê", {}, "other"),
-    ("Emma nó bị chậm rồi", {}, "other"),
+    # Not for Vesper (third-person about Vesper, bystanders, calls, self-talk)
+    ("con Vesper này hay ghê", {}, "other"),
+    ("Vesper nó bị chậm rồi", {}, "other"),
     ("cái AI này nghe được tiếng Việt đó", {}, "other"),
     ("bắn nó đi bắn nó đi", {}, "other"),
     ("cứu tao với bro", {}, "other"),
@@ -218,8 +218,8 @@ def test_instant_game_phrases(said, expected_game):
     ("snap left", "press", "win+left"),
     ("chia cửa sổ sang phải", "press", "win+right"),
     ("chụp màn hình", "press", "win+shift+s"),
-    ("ẩn chuột emma", "cursor", False),
-    ("show emma cursor", "cursor", True),
+    ("ẩn chuột vesper", "cursor", False),
+    ("show vesper cursor", "cursor", True),
 ])
 def test_instant_desktop_and_cursor_commands(said, action, key_or_val):
     got = instant.match(said)
@@ -273,7 +273,7 @@ def test_mid_sentence_executes_before_finish_and_remembers_rest(tmp_path):
     import asyncio
     import concurrent.futures
     from test_flow import N, host, run
-    from emma.voice.ears import Heard
+    from vesper.voice.ears import Heard
 
     async def go():
         h, _ = host(tmp_path)
@@ -310,7 +310,7 @@ def test_mid_sentence_only_open_does_not_duplicate(tmp_path):
     import asyncio
     import concurrent.futures
     from test_flow import N, host, run
-    from emma.voice.ears import Heard
+    from vesper.voice.ears import Heard
 
     async def go():
         h, _ = host(tmp_path)

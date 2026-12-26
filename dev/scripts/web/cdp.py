@@ -3,7 +3,7 @@ import base64,json,os,socket,struct,subprocess,time,urllib.request,io,tempfile,i
 import numpy as np; from PIL import Image
 class Page:
     def __init__(s,url,port,w=900,h=760):
-        s.dir=tempfile.mkdtemp(prefix="emma_edge_"); s.p=subprocess.Popen([r"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe","--headless=new",f"--remote-debugging-port={port}",f"--user-data-dir={s.dir}","--no-first-run","--mute-audio",f"--window-size={w},{h}","--force-device-scale-factor=1","about:blank"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        s.dir=tempfile.mkdtemp(prefix="vesper_edge_"); s.p=subprocess.Popen([r"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe","--headless=new",f"--remote-debugging-port={port}",f"--user-data-dir={s.dir}","--no-first-run","--mute-audio",f"--window-size={w},{h}","--force-device-scale-factor=1","about:blank"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         for _ in range(60):
             try: t=[x for x in json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json",timeout=2)) if x["type"]=="page"]; break
             except OSError: time.sleep(.25)

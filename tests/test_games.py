@@ -1,4 +1,4 @@
-"""Emma's fast play against small pretend games (see arcade.py)."""
+"""Vesper's fast play against small pretend games (see arcade.py)."""
 
 import random
 import threading
@@ -9,10 +9,10 @@ import pytest
 from arcade import COLOURS, H, W, Game2048, Numbers, Range, Sequence, font
 from PIL import Image, ImageDraw
 
-from emma import demo, instant
-from emma.games import play, sight, solver
-from emma.games.play import GameError, Gamer, Spec
-from emma.win.inputs import Stopped, Takeover
+from vesper import demo, instant
+from vesper.games import play, sight, solver
+from vesper.games.play import GameError, Gamer, Spec
+from vesper.win.inputs import Stopped, Takeover
 
 
 @pytest.fixture(autouse=True)

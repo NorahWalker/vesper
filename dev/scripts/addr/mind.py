@@ -2,12 +2,12 @@ import os,sys; sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath
 import sys; which,part,of=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]); sys.argv=["x",f"addr{which}{part}",""]
 S0=HERE
 src=open(S0+"/dry.py",encoding="utf-8").read(); exec(src[:src.index("async def main():")],globals())
-sys.path.insert(0,S0+"/addr"); import sets; from emma import addressed
+sys.path.insert(0,S0+"/addr"); import sets; from vesper import addressed
 S=getattr(sets,which)[part::of]
 async def main():
     await H.brain.start(); await H.brain.warm_up(); H.ready=True; res=[]
     H.spawn=lambda c:jobs.append(asyncio.ensure_future(c)); jobs=[]
-    from emma.voice.ears import Heard
+    from vesper.voice.ears import Heard
     for t,me,q,last in S:
         steps.clear(); spoken.clear(); jobs.clear(); H.overheard.clear(); H.did=""; H.last_reply=last; H.last_said="…"; H.replied_at=time.perf_counter()-q if last or q<9000 else 0.0; n=len(H.brain.recent)
         H._look_early(); await asyncio.sleep(.3); t0=time.perf_counter(); H.heard(Heard(t,"vi",2.0,0.05,False,"",[],(time.monotonic()-2,time.monotonic())) if 1 else None)

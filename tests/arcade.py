@@ -9,7 +9,7 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from emma.games import solver
+from vesper.games import solver
 
 W, H = 800, 600
 
@@ -20,7 +20,7 @@ def font(size: int, name: str = "arialbd"):
 
 
 class World:
-    """`tap` and `press` are Emma's hands; `grab` her eyes. Both see and reach the game one frame late."""
+    """`tap` and `press` are Vesper's hands; `grab` its eyes. Both see and reach the game one frame late."""
 
     def __init__(self) -> None:
         self.taps: list[tuple[float, int, int]] = []
@@ -32,7 +32,7 @@ class World:
     def begin(self): pass
 
     def check(self):
-        from emma.win.inputs import Stopped
+        from vesper.win.inputs import Stopped
         if self.stopped:
             raise Stopped()
 
