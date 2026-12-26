@@ -221,8 +221,7 @@ def quietly(vks) -> list[INPUT]:
     menu bar, and Ctrl+Shift switches the input language. After another key they do nothing, and this one does nothing itself."""
     vks = set(vks)
     kinds = {k for k, sides in _MODIFIERS.items() if sides & vks}
-    alone = vks <= set().union(*_MODIFIERS.values()) and (kinds & {"win", "alt"} or kinds == {"ctrl", "shift"})
-    return [_key(0xE8), _key(0xE8, True)] if alone else []
+    return [_key(0xE8), _key(0xE8, True)] if kinds & {"win", "alt"} or {"ctrl", "shift"} <= kinds else []
 
 
 def _unicode(unit: int, up: bool) -> INPUT:

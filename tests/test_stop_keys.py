@@ -233,6 +233,16 @@ def test_what_is_let_go_of_is_no_shortcut_of_its_own(monkeypatch, keys, alone):
     assert k.events == [f"+{d}" for d in down] + ["+nothing", "-nothing"] * alone + [f"-{d}" for d in reversed(down)] and k.down == []
 
 
+def test_a_key_that_was_down_before_does_not_count(monkeypatch):
+    """W is held in a game, and then Win: nothing was pressed since."""
+    k = Keyboard(monkeypatch)
+    k.h.begin()
+    k.h.hold_key("w")
+    k.h.hold_key("win")
+    k.h.stop()
+    assert k.events == ["+w", "+win", "+nothing", "-nothing", "-win", "-w"]
+
+
 @pytest.mark.parametrize("coexist", [False, True], ids=["alone", "beside the user"])
 @pytest.mark.parametrize("work", [lambda h: h.drag([(10, 10), (500, 500)], duration=2, mods="ctrl"), lambda h: h.scroll(300, 30, 30, mods="ctrl"),
                                   lambda h: h.click(30, 30, count=40, mods="ctrl")], ids=["drag", "scroll", "a row of clicks"])
