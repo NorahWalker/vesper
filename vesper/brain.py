@@ -175,17 +175,19 @@ class Brain:
         pictures: list[bytes],
         on_text: Callable[[str], None],
         on_tool: Callable[[str], None] = lambda n: None,
-        begin: Callable[[], None] = lambda: None,
+        begin: Callable[[], bool | None] = lambda: None,
         on_hard: Callable[[], None] = lambda: None,
         after: Callable[[bool], Awaitable] | None = None,
     ) -> str:
-        """Stream one request through Freefall's direct provider loop."""
+        """Stream one request through Freefall's direct provider loop. `begin`: its turn has come; False when it is no longer wanted."""
         async with self.lock:
             self.busy, self.escalate, self.acted = True, False, False
             self._after = after
             my = self.turn_id
-            begin()
             try:
+                if begin() is False:
+                    self._never_began(said)
+                    return ""
                 for attempt in (1, 2):
                     try:
                         return await self._turn(my, said, text, pictures, on_text, on_hard)
@@ -201,6 +203,11 @@ class Brain:
             finally:
                 self.busy = self.hard = False
                 self._cancel_event = None
+
+    def _never_began(self, said: str) -> None:
+        """The user stopped or corrected this before anything came of it. What they say next may be about it."""
+        if not self.doubtful:
+            self.recent.append((said[:500], "(stopped before you began)"))
 
     async def _turn(
         self,

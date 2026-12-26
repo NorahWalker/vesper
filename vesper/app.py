@@ -365,9 +365,9 @@ class Host:
     # -- stop ------------------------------------------------------------
     def stop_all(self) -> None:
         """Hands, voice and thinking stop now, and nothing waits any longer."""
-        self.stopping = True
         self.dictating, self.following = False, ""
         self.todo.clear()
+        self.stopping = True  # after the queue is empty: a request that `_work` took from it just before still sees this
         for j in list(self.jobs.items.values()):  # nor may anything happen by itself later
             if j.get("acts") and j["status"] == "running":
                 self.loop.call_soon_threadsafe(self.jobs.stop, j["id"])
@@ -734,9 +734,9 @@ class Host:
         self.working, fine = True, True
         try:
             while self.todo:
+                self.stopping = False  # only here: a request that is under way never forgets that it was stopped
                 ask = self.todo.popleft()
                 self.ui.waiting.emit(len(self.todo))
-                self.stopping = False
                 try:
                     fine = await self._do(ask)
                 except Exception as e:  # noqa: BLE001 - one request that breaks must not take the others with it
@@ -769,6 +769,8 @@ class Host:
             self.ui.heard.emit(ask.text)
             if not self.recorder.on:
                 win = await asyncio.to_thread(windows.foreground)
+                if self.stopping:
+                    return True
                 cmd = instant.demo(ask.text, self.demo_at > self.replied_at) or \
                     instant.match(ask.text, win.exe if win else "", self.apps.match)
                 if cmd and cmd.action in ("open", "scroll"):
@@ -1027,6 +1029,8 @@ class Host:
                 return front.hwnd, box
 
             found = await asyncio.to_thread(look_game)
+            if self.stopping:
+                return True
             if not found:
                 return False
             self.todo.appendleft(Ask("", kind="game", play={**spec, "box": found[1]}))
@@ -1038,6 +1042,8 @@ class Host:
             return find_board([(w.hwnd, area(w.rect, w.exe)) for w in windows.list_windows()[:8] if not w.minimized and w.exe.lower() not in blocked])
         if (found := await asyncio.to_thread(look)) is None:
             return False
+        if self.stopping:
+            return True
         if not await asyncio.to_thread(windows.focus, found[0]):
             return False
         self.todo.appendleft(Ask("", kind="game", play={**spec, "box": found[1]}))
@@ -1120,6 +1126,8 @@ class Host:
                 return
             front = self.actor._front()
             self.hands.begin()
+            if self.stopping:  # while the window in front was being looked up
+                raise Stopped
             if c.action == "press":
                 risk = safety.key_risk(a["keys"], front.exe, front.title, False, said)
                 if risk and not self.confirm(risk):
@@ -1159,6 +1167,8 @@ class Host:
         for w in wanted:
             place, near_by = (next(iter(self.places.latest(1, w.projects, w.kind)), None), []) if not w.name else \
                 await asyncio.to_thread(self.places.find, w.name, w.projects, w.kind)
+            if self.stopping:
+                return True
             if place:
                 return await self._open_place(place)
             close.update((p.path, p.name) for p in near_by)
@@ -1237,6 +1247,8 @@ class Host:
 
         def run() -> None:
             self.hands.begin()
+            if self.stopping:  # while the screen was being looked at
+                raise Stopped
             self.actor._one(Step("click", "click", el.id, count=t.args["count"], button=t.args["button"]), ask.view, ask.text)
 
         self.ui.state.emit("acting")
@@ -1397,10 +1409,14 @@ class Host:
             self.ui.state.emit("thinking")
             return prompt.again(more, coord_space=coord_space), more.pictures
 
-        def begin() -> None:
-            self.said, self.stopping = allow, False
+        def begin() -> bool:
+            """False: the user has said stop since this was asked."""
+            if self.stopping:
+                return False
+            self.said = allow
             self.actor.typed_since_ask = False
             self.voice.first_audio_at = None
+            return True
 
         def on_hard() -> None:
             mine()
@@ -1429,7 +1445,7 @@ class Host:
             self.replied_at = before[2] if ignored or ask.kind == "follow" else time.perf_counter()
             self.live = None
             self.ui.note.emit("nghe câu chuyện" if self.following else "")
-            unheard, self.current = self.current is not None and self.brain.turn_id != turn, None
+            unheard, self.current = self.current is not None and (self.stopping or self.brain.turn_id != turn), None
         if unheard:  # as if it had not been asked yet
             self.last_said, self.last_reply, self.replied_at = before
         if self.voice.first_audio_at and ask.end:
